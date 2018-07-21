@@ -74,7 +74,7 @@ code2
 	init_ingamescreen
 	ldx #0
 loop	txa
-	sta vram,x
+	;sta vram,x
 	inx
 	bne loop
 	
@@ -82,28 +82,83 @@ loop	txa
 	
 	jmp *
 	
-gamevbi	rti
+gamevbi	phr
+	inc 20
+	mva #$00 colpf0 ;column color black
+	mva #$1f colpf0+1 ;??
+	lda 20
+	and #$03
+	add #$36 
+	sta colpf0+3 ;bad color red
+	mva #$04 colbk ;background darkgrey
+	plr
+	rti
 gamedli	rti
 dl	dta $70,$70,$70,$42,a(vram)
-:15	dta $14
+:15	dta $4 ;$14
 	dta 2
 	dta $41,a(dl)
 	
 	
 .proc	draw_level
-	draw_column
+x1	draw_column
+	pause 20
+	inc draw_column.ldindex
+	jmp x1
 	rts
 .endp
 	
 	
 .proc	draw_column
+	mva #>columndta ptr1+1
+
 	ldx ldindex
 	lda leveldata,x
-	cmp #'a'
-	;todo: use vf2 to generate all possible column combinations and just copy them from the template to vram	
+	a_in #'a' #'f' norm
+	a_in #'A' #'F' red
+	lda #10 ;empty column
+	asl @
+	jmp x4
+
+norm	sub #'a'
+	sta tmp
+	lda #4
+	sub tmp
+	asl @
+	jmp x4
+
+red	sub #'A'
+	sta tmp
+	lda #9
+	sub tmp
+	asl @
+	jmp x4
 	
+	
+x4	add #<columndta
+	sta ptr1
+	;index of the gfx stored
+	
+	;actual drawing routine
+	ldy #9
+	mwa #vram+10 ptr2
+x2	ldx #1
+x1	lda columndta,x
+ptr1	equ *-2
+	sta vram,x
+ptr2	equ *-2
+	dex
+	bpl x1
+	add16 #32 ptr1
+	add16 #32 ptr2
+	dey
+	bne x2	
 	rts
 ldindex	dta 0
+tmp	dta 0
+columndta	ins 'bbb.vf2',$17c	;data of columns
+
+
 .endp
 	
 .proc	init_ingamescreen
@@ -157,6 +212,6 @@ nmi_vbi	jmp (vbi_ptr)
 	.align $400
 gamefnt	ins "bbb.fnt"
 	
-leveldata	dta "       abccccccbabcdcdcbaaa"
+leveldata	dta c" ABCDCBA   aAabccccccbabcdecdcbaaaAaAaAabcCcC"
 	
 	run game
