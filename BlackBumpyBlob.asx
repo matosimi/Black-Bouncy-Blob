@@ -102,8 +102,11 @@ dl	dta $70,$70,$70,$42,a(vram)
 	
 .proc	draw_level
 x1	draw_column
-	pause 20
+	pause 5
 	inc draw_column.ldindex
+	scroll_left
+	pause 5
+	scroll_left
 	jmp x1
 	rts
 .endp
@@ -141,7 +144,7 @@ x4	add #<columndta
 	
 	;actual drawing routine
 	ldy #9
-	mwa #vram+10 ptr2
+	mwa #vram+32+30 ptr2
 x2	ldx #1
 x1	lda columndta,x
 ptr1	equ *-2
@@ -160,6 +163,19 @@ columndta	ins 'bbb.vf2',$17c	;data of columns
 
 
 .endp
+	
+.proc	scroll_left
+	ldx #1
+x1
+.rept	10,#	
+	mva vram+32*:1,x vram+32*:1-1,x
+.endr
+	inx
+	cpx #32
+	bne x1
+	rts
+.endp
+	
 	
 .proc	init_ingamescreen
 	mva #0 nmien
@@ -212,6 +228,7 @@ nmi_vbi	jmp (vbi_ptr)
 	.align $400
 gamefnt	ins "bbb.fnt"
 	
-leveldata	dta c" ABCDCBA   aAabccccccbabcdecdcbaaaAaAaAabcCcC"
+leveldata	dta c" ABCDCBAaaaAabccccccbabcdecdcbaaaAaAaAabcCcC"
+	dta c"caaaabbbaaabbbaaabababbbcbbbcbbbcCcccdddeeEeEeE"
 	
 	run game
