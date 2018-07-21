@@ -78,14 +78,33 @@ loop	txa
 	inx
 	bne loop
 	
+	draw_level
+	
 	jmp *
 	
 gamevbi	rti
 gamedli	rti
 dl	dta $70,$70,$70,$42,a(vram)
-:15	dta 4
+:15	dta $14
 	dta 2
 	dta $41,a(dl)
+	
+	
+.proc	draw_level
+	draw_column
+	rts
+.endp
+	
+	
+.proc	draw_column
+	ldx ldindex
+	lda leveldata,x
+	cmp #'a'
+	;todo: use vf2 to generate all possible column combinations and just copy them from the template to vram	
+	
+	rts
+ldindex	dta 0
+.endp
 	
 .proc	init_ingamescreen
 	mva #0 nmien
@@ -137,5 +156,7 @@ nmi_vbi	jmp (vbi_ptr)
 ;assets
 	.align $400
 gamefnt	ins "bbb.fnt"
+	
+leveldata	dta "       abccccccbabcdcdcbaaa"
 	
 	run game
