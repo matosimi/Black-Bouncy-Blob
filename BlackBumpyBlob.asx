@@ -1,0 +1,141 @@
+;BlackBumpyBlob - 21.07.2018
+;MatoSimi
+
+;ABBUC SW contest 2017
+;E-Mail:	 matosimi@gmail.com
+
+pmbase	equ $d407
+nmien	equ $d40e
+nmist	equ $d40f
+colpm0	equ $d012
+colpf0	equ $d016
+colbk	equ $d01a
+prior	equ $d01b
+vdelay	equ $d01c ;shift PM by 1 scanline, first missiles,then players(bits)
+hposp0	equ $d000
+hposm0	equ $d004
+sizep0	equ $d008
+sizem	equ $d00c
+trig0	equ $d010
+gractl	equ $d01d ;BIT1-ACTIV.PMG
+consol	equ $d01f
+dlistl	equ $d402
+wsync	equ $d40a
+vcount	equ $d40b
+random	equ $d20a
+skctl	equ $d20f
+porta	equ $d300 ;stick 0,1
+portb	equ $d301
+dmactl	equ $d400
+chbase	equ $d409
+
+mypmbase	equ $0c00
+vram	equ $1000
+vram2	equ $1400
+code	equ $2000
+
+
+;variables
+vbi_ptr	equ $a0
+dli_ptr	equ $a2
+ntsc	equ $a7 ;0=pal,1=ntsc
+ntsctimer	equ $a8 ;6th frame counter
+
+
+
+	org code
+.local	init
+	mwa #idl $230
+	mva #$0e $2c4
+	mva #$16 $2c5
+	mva #$84 $2c6
+	mva #$90 $2c8
+	
+	pause 1 ;25
+	
+	mva #$ff portb ;turn on osrom a load next block
+	rts
+idl	dta $70,$70,$70,$48,a(gr3)
+:23	dta 8
+	dta $70
+	dta 2
+	dta $41,a(idl)
+.endl
+;240 B
+gr3	ins "bbb.gr3"
+	dta "    ABBUC Software Wettbewerb 2018       "
+
+code2
+
+	ini code ;init
+	sei
+	detect_video_system
+.local	game
+	init_ingamescreen
+	ldx #0
+loop	txa
+	sta vram,x
+	inx
+	bne loop
+	
+	jmp *
+	
+gamevbi	rti
+gamedli	rti
+dl	dta $70,$70,$70,$42,a(vram)
+:15	dta 4
+	dta 2
+	dta $41,a(dl)
+	
+.proc	init_ingamescreen
+	mva #0 nmien
+	mva #$fe portb	;osrom off, basicrom off
+	mwa #NMI $fffa		
+	mwa #dl dlistl
+	mwa #gamedli dli_ptr
+	mwa #gamevbi vbi_ptr
+	mva #$c0 nmien ;c0
+	mva #32+1+12+16 dmactl
+	mva #$03 gractl
+	mva >mypmbase pmbase
+	mva #1 sizep0+1
+	mva #8 consol
+	mva #>gamefnt chbase
+	rts
+.endp
+
+.endl
+
+.proc	detect_video_system
+	mva #0 ntsc
+	sta ntsctimer
+	ldx 20
+	inx
+	inx
+x1	lda vcount
+	a_lt ntsc x2
+	sta ntsc
+x2	cpx 20
+	bne x1
+	lda ntsc
+	a_lt #140 sys_ntsc
+	mva #0 ntsc
+	rts
+sys_ntsc	mva #1 ntsc
+	rts
+.endp
+
+
+
+NMI	bit nmist
+	bpl nmi_vbi	;vbi
+	jmp (dli_ptr)	;dli
+nmi_vbi	jmp (vbi_ptr)
+	
+	icl "matosimi_macros.asx"
+	
+;assets
+	.align $400
+gamefnt	ins "bbb.fnt"
+	
+	run game
