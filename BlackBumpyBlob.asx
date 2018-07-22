@@ -74,19 +74,23 @@ code2
 	detect_video_system
 .local	game
 	init_ingamescreen
+/*
 	ldx #0
 loop	txa
-	;sta vram,x
+	sta vram,x
 	inx
 	bne loop
-	
+*/	
 	pmg.init
 	
-	draw_level
+	init_level
+		
+x1	move_level
+	pmg.draw_blob
+	pause 2
 	
-	
-	
-	jmp *
+	jmp x1
+.endl
 	
 gamevbi	phr
 	inc 20
@@ -111,8 +115,8 @@ dl	dta $70,$70,$70,$42+$10,a(vram)
 	dta $12
 	dta $41,a(dl)
 	
-;draw level
-.proc	draw_level
+;init level
+.proc	init_level
 	mva #13 repeat
 x2	
 	draw_column
@@ -124,6 +128,38 @@ x2
 	dec repeat
 	lda repeat
 	bne x2
+	rts
+repeat	dta 13
+.endp
+
+.proc	move_level
+	lda phase
+	cmp #7
+	beq x2
+	cmp #3
+	beq x3
+	
+x1	scroll_left
+	scroll_left_soft
+	
+	dec phase
+	bmi x4
+	rts
+	
+x2	draw_column
+	jmp x1
+	
+x3	inc draw_column.ldindex
+	jmp x1
+	
+x4	mva #7 phase
+	rts
+phase	dta 7
+.endp
+
+/*
+;draw level
+.proc	draw_level
 
 x1	draw_column
 
@@ -146,9 +182,8 @@ x1	draw_column
 .endr
 	jmp x1
 	rts
-repeat	dta 20
 .endp
-	
+*/	
 	
 .proc	draw_column
 	mva #>columndta ptr1+1
@@ -238,11 +273,7 @@ enable	dta 0
 .local	pmg
 .proc	init
 	mva #86 hposp0
-	ldx #14
-x1	lda plrdata,x
-	sta mypmbase+90,x
-	dex
-	bne x1
+	draw_blob
 	rts
 .endp
 
@@ -301,8 +332,6 @@ plrdata
 	mva #>gamefnt chbase
 	rts
 .endp
-
-.endl
 
 .proc	detect_video_system
 	mva #0 ntsc
