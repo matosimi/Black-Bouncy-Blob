@@ -85,14 +85,41 @@ loop	txa
 	
 	init_level
 		
-x1	move_level
+x1	lda pmg.draw_blob.jumptype
+	bne x2
+x3	move_level
 	pmg.draw_blob
+	control
 	check_colision
 	pause 20
 	
 	jmp x1
+x2	move_level	;long jump (double speed)
+	pause 10
+	move_level
+	pmg.draw_blob
+	control
+	check_colision
+	pause 10
+	
+	jmp x1
+	
+
 .endl
 	
+	
+.proc	control
+	lda trig0
+	bne x0
+	
+	lda move_level.phase
+	a_in #0 #2 x1
+	mva #$04 colbk	
+x0	rts
+x1	mva #1 pmg.draw_blob.jump	;jump command detected
+	mva #$0f colbk
+	rts
+.endp
 	
 .proc	check_colision
 
@@ -368,7 +395,7 @@ enable	dta 0
 .proc	draw_blob
 	lda ypos
 	ldx jumpphase
-	add jump,x
+	add normjump,x
 	sta ypos
 	tay
 	
@@ -385,12 +412,16 @@ x1	lda plrdata,x
 	cmp #8
 	bne x0
 	mva #0 jumpphase
+	mva jump jumptype
+	mva #0 jump
 x0	rts
-	
-jump	dta -6,-3,-1,0,0,1,3,6
+
+normjump	dta -6,-3,-1,0,0,1,3,6
 bigjump	dta -8,-8,-4,-2,-2,-1,-1,0
 jumpphase	dta 0
 ypos	dta 122
+jumptype	dta 0	;0=no special jump, just normal one
+jump	dta 0
 .endp
 
 plrdata	
