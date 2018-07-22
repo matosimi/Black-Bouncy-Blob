@@ -1,7 +1,7 @@
 ;BlackBumpyBlob - 21.07.2018
 ;MatoSimi
 
-;ABBUC SW contest 2017
+;ABBUC SW contest 2018
 ;E-Mail:	 matosimi@gmail.com
 
 
@@ -88,7 +88,7 @@ loop	txa
 x1	move_level
 	pmg.draw_blob
 	check_colision
-	pause 2
+	pause 20
 	
 	jmp x1
 .endl
@@ -97,8 +97,33 @@ x1	move_level
 .proc	check_colision
 
 	lda move_level.phase
-	cmp #1 
-	bne x0
+	beq x_push
+	cmp #6
+	beq x_green
+	rts
+	
+x_green	;jumped off the normal column
+	;check what kind of column is under player
+	lda draw_column.ldindex
+	sub #13
+	tax
+	lda leveldata,x
+	a_in #'a' #'f' x4
+	;todo: handle other stuff
+	rts
+x4	sub #'a'
+	tax
+	bne x5
+	
+	mva #$6a ptr1v ;greens on higher columns
+	mva #$6b ptr2v
+	jmp x3 
+	
+x5	mva #$74 ptr1v ;greens on low columns
+	mva #$75 ptr2v
+	jmp x3
+	
+x_push	;jumped on the normal column
 	;check what kind of column is under player
 	lda draw_column.ldindex
 	sub #13
@@ -160,7 +185,9 @@ gamevbi	phr
 	add #$36 
 	sta colpf0+3 ;bad color red
 	mva #$04 colbk ;background darkgrey
-	
+	mva #$0f colpm0
+	mva #$00 colpm0+1
+	mva #01 prior
 	/*lda 20
 	and #$03
 	bne x0
@@ -333,6 +360,7 @@ enable	dta 0
 .local	pmg
 .proc	init
 	mva #88 hposp0
+	sta hposp0+1
 	draw_blob
 	rts
 .endp
@@ -346,6 +374,8 @@ enable	dta 0
 	
 	ldx #45
 x1	lda plrdata,x
+	sta mypmbase+$100,y
+	lda plrdata2,x
 	sta mypmbase,y
 	dey
 	dex
@@ -374,6 +404,18 @@ plrdata
 	dta %00011100
 :16	dta 0	
 
+plrdata2	
+:16	dta 0
+	dta 0
+:2	dta 0
+:2	dta %00000100
+:2	dta 0
+:2	dta %00000100
+:2	dta 0
+	dta 0
+	dta 0
+	dta 0
+:16	dta 0
 .endl
 	
 .proc	init_ingamescreen
@@ -387,7 +429,7 @@ plrdata
 	mva #32+1+12+16 dmactl
 	mva #$03 gractl
 	mva >mypmbase pmbase
-	mva #1 sizep0+1
+	;mva #1 sizep0+1
 	mva #8 consol
 	mva #>gamefnt chbase
 	rts
