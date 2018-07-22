@@ -4,30 +4,32 @@
 ;ABBUC SW contest 2017
 ;E-Mail:	 matosimi@gmail.com
 
-pmbase	equ $d407
-nmien	equ $d40e
-nmist	equ $d40f
-colpm0	equ $d012
-colpf0	equ $d016
-colbk	equ $d01a
-prior	equ $d01b
-vdelay	equ $d01c ;shift PM by 1 scanline, first missiles,then players(bits)
+
 hposp0	equ $d000
 hposm0	equ $d004
 sizep0	equ $d008
 sizem	equ $d00c
 trig0	equ $d010
+colpm0	equ $d012
+colpf0	equ $d016
+colbk	equ $d01a
+prior	equ $d01b
+vdelay	equ $d01c ;shift PM by 1 scanline, first missiles,then players(bits)
 gractl	equ $d01d ;BIT1-ACTIV.PMG
 consol	equ $d01f
-dlistl	equ $d402
-wsync	equ $d40a
-vcount	equ $d40b
 random	equ $d20a
 skctl	equ $d20f
 porta	equ $d300 ;stick 0,1
 portb	equ $d301
 dmactl	equ $d400
+dlistl	equ $d402
+hscrol	equ $d404
+pmbase	equ $d407
 chbase	equ $d409
+wsync	equ $d40a
+vcount	equ $d40b
+nmien	equ $d40e
+nmist	equ $d40f
 
 mypmbase	equ $0c00
 vram	equ $1000
@@ -47,9 +49,9 @@ ntsctimer	equ $a8 ;6th frame counter
 .local	init
 	mwa #idl $230
 	mva #$0e $2c4
-	mva #$16 $2c5
-	mva #$84 $2c6
-	mva #$90 $2c8
+	mva #$38 $2c5
+	mva #$34 $2c6
+	mva #$06 $2c8
 	
 	pause 1 ;25
 	
@@ -78,7 +80,11 @@ loop	txa
 	inx
 	bne loop
 	
+	pmg.init
+	
 	draw_level
+	
+	
 	
 	jmp *
 	
@@ -91,24 +97,56 @@ gamevbi	phr
 	add #$36 
 	sta colpf0+3 ;bad color red
 	mva #$04 colbk ;background darkgrey
-	plr
+	
+	/*lda 20
+	and #$03
+	bne x0
+	pmg.draw_blob
+	*/
+x0	plr
 	rti
 gamedli	rti
-dl	dta $70,$70,$70,$42,a(vram)
-:15	dta $4 ;$14
-	dta 2
+dl	dta $70,$70,$70,$42+$10,a(vram)
+:15	dta $14 ;$14,04
+	dta $12
 	dta $41,a(dl)
 	
-	
+;draw level
 .proc	draw_level
-x1	draw_column
-	pause 5
+	mva #13 repeat
+x2	
+	draw_column
+	mva #1 scroll_left.enable
+	scroll_left
 	inc draw_column.ldindex
+	mva #1 scroll_left.enable
 	scroll_left
-	pause 5
+	dec repeat
+	lda repeat
+	bne x2
+
+x1	draw_column
+
+	;pmg.draw_blob
+
+.rept	4
 	scroll_left
+	scroll_left_soft
+	pmg.draw_blob
+	pause 2
+.endr
+	inc draw_column.ldindex
+	;pmg.draw_blob
+
+.rept	4
+	scroll_left
+	scroll_left_soft
+	pmg.draw_blob
+	pause 2
+.endr
 	jmp x1
 	rts
+repeat	dta 20
 .endp
 	
 	
@@ -144,7 +182,7 @@ x4	add #<columndta
 	
 	;actual drawing routine
 	ldy #9
-	mwa #vram+32+30 ptr2
+	mwa #vram+40+36 ptr2
 x2	ldx #1
 x1	lda columndta,x
 ptr1	equ *-2
@@ -153,7 +191,7 @@ ptr2	equ *-2
 	dex
 	bpl x1
 	add16 #32 ptr1
-	add16 #32 ptr2
+	add16 #40 ptr2
 	dey
 	bne x2	
 	rts
@@ -164,18 +202,88 @@ columndta	ins 'bbb.vf2',$17c	;data of columns
 
 .endp
 	
+.proc	scroll_left_soft
+	lda hsc
+	sta hscrol
+	dec hsc
+	lda hsc
+	bmi x1
+	rts
+
+x1	mva #3 hsc
+	mva #1 scroll_left.enable
+	rts
+hsc	dta 0
+.endp
+	
 .proc	scroll_left
+	lda enable	;enabled by soft scrolling routine
+	beq x0
+
 	ldx #1
 x1
 .rept	10,#	
-	mva vram+32*:1,x vram+32*:1-1,x
+	mva vram+40*:1,x vram+40*:1-1,x
 .endr
 	inx
-	cpx #32
+	cpx #38
+	bne x1
+	mva #0 enable
+x0	rts
+	
+enable	dta 0
+.endp
+	
+	
+.local	pmg
+.proc	init
+	mva #86 hposp0
+	ldx #14
+x1	lda plrdata,x
+	sta mypmbase+90,x
+	dex
 	bne x1
 	rts
 .endp
+
+.proc	draw_blob
+	lda ypos
+	ldx jumpphase
+	add jump,x
+	sta ypos
+	tay
 	
+	ldx #23
+x1	lda plrdata,x
+	sta mypmbase,y
+	dey
+	dex
+	bne x1
+	inc jumpphase
+	lda jumpphase
+	cmp #8
+	bne x0
+	mva #0 jumpphase
+x0	rts
+	
+jump	dta -4,-2,-1,0,0,1,2,4
+bigjump	dta -8,-8,-4,-2,-2,-1,-1,0
+jumpphase	dta 0
+ypos	dta 110
+.endp
+
+plrdata	
+:5	dta 0
+	dta %00001000
+	dta %00111100
+:2	dta %01111110
+:8	dta %11111110
+	dta %01111110
+	dta %00111100
+	dta %00011100
+:4	dta 0	
+
+.endl
 	
 .proc	init_ingamescreen
 	mva #0 nmien
@@ -228,7 +336,10 @@ nmi_vbi	jmp (vbi_ptr)
 	.align $400
 gamefnt	ins "bbb.fnt"
 	
-leveldata	dta c" ABCDCBAaaaAabccccccbabcdecdcbaaaAaAaAabcCcC"
+leveldata	
+	dta c"aaaaAaaaaaAaaaabaaaaabaaaaababaaaaaabbbbbbabbbbb"
+:256	dta c"a"
+	dta c"aaaaaaaABCDCBAaaaAabccccccbabcdecdcbaaaAaAaAabcCcC"
 	dta c"caaaabbbaaabbbaaabababbbcbbbcbbbcCcccdddeeEeEeE"
 	
 	run game
