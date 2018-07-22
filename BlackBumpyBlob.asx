@@ -87,15 +87,74 @@ loop	txa
 		
 x1	move_level
 	pmg.draw_blob
+	check_colision
 	pause 2
 	
 	jmp x1
 .endl
 	
+	
+.proc	check_colision
+
+	lda move_level.phase
+	cmp #1 
+	bne x0
+	;check what kind of column is under player
+	lda draw_column.ldindex
+	sub #13
+	tax
+	lda leveldata,x
+	a_in #'a' #'f' x1
+	;todo: handle other options
+	rts
+x1	;normal column=> green
+	sub #'a'
+	tax
+	mva coltops1,x ptr1
+	sta ptr2
+	mva coltops2,x ptr1+1
+	sta ptr2+1
+	inw ptr2	
+	
+	cpx #0
+	beq x2
+	
+	mva #$76 ptr1v ;greens on higher columns
+	mva #$77 ptr2v
+	jmp x3 
+	
+x2	mva #$72 ptr1v ;greens on low columns
+	mva #$73 ptr2v
+	;jmp x3
+	
+	
+x3	mva #$72 vram+9*40+10
+ptr1v	equ *-4
+ptr1	equ *-2
+	mva #$73 vram+9*40+11
+ptr2v	equ *-4
+ptr2	equ *-2
+x0	rts
+
+;coltops1	dta <[vram+9*40+10], <[vram+7*40+10], <[vram+5*40+10]
+
+coltops1
+.rept	5,#
+	dta <[vram+(9-:1*2)*40+10]
+.endr
+
+coltops2
+.rept	5,#
+	dta >[vram+(9-:1*2)*40+10]
+.endr
+;coltops2	dta >[vram+9*40+10], >[vram+7*40+10], >[vram+5*40+10]
+
+.endp
+	
 gamevbi	phr
 	inc 20
 	mva #$00 colpf0 ;column color black
-	mva #$1f colpf0+1 ;??
+	mva #$dd colpf0+1 ;light green
 	lda 20
 	and #$03
 	add #$36 
@@ -117,7 +176,7 @@ dl	dta $70,$70,$70,$42+$10,a(vram)
 	
 ;init level
 .proc	init_level
-	mva #13 repeat
+	mva #12 repeat
 x2	
 	draw_column
 	mva #1 scroll_left.enable
@@ -232,6 +291,7 @@ ptr2	equ *-2
 	rts
 ldindex	dta 0
 tmp	dta 0
+	.align $100
 columndta	ins 'bbb.vf2',$17c	;data of columns
 
 
@@ -272,7 +332,7 @@ enable	dta 0
 	
 .local	pmg
 .proc	init
-	mva #86 hposp0
+	mva #88 hposp0
 	draw_blob
 	rts
 .endp
@@ -284,7 +344,7 @@ enable	dta 0
 	sta ypos
 	tay
 	
-	ldx #23
+	ldx #45
 x1	lda plrdata,x
 	sta mypmbase,y
 	dey
@@ -297,14 +357,14 @@ x1	lda plrdata,x
 	mva #0 jumpphase
 x0	rts
 	
-jump	dta -4,-2,-1,0,0,1,2,4
+jump	dta -6,-3,-1,0,0,1,3,6
 bigjump	dta -8,-8,-4,-2,-2,-1,-1,0
 jumpphase	dta 0
-ypos	dta 110
+ypos	dta 122
 .endp
 
 plrdata	
-:5	dta 0
+:16	dta 0
 	dta %00001000
 	dta %00111100
 :2	dta %01111110
@@ -312,7 +372,7 @@ plrdata
 	dta %01111110
 	dta %00111100
 	dta %00011100
-:4	dta 0	
+:16	dta 0	
 
 .endl
 	
@@ -367,8 +427,9 @@ gamefnt	ins "bbb.fnt"
 	
 leveldata	
 	dta c"aaaaAaaaaaAaaaabaaaaabaaaaababaaaaaabbbbbbabbbbb"
-:256	dta c"a"
-	dta c"aaaaaaaABCDCBAaaaAabccccccbabcdecdcbaaaAaAaAabcCcC"
+;:256	dta c"a"
+	dta c"aaaaaaaabcdddcbaAaaaAabccCcCcbabBbcdecdcbaaaAaAaAabcCcC"
 	dta c"caaaabbbaaabbbaaabababbbcbbbcbbbcCcccdddeeEeEeE"
+:256	dta c"a"
 	
 	run game
