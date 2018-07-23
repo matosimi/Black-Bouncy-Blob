@@ -84,23 +84,46 @@ loop	txa
 	pmg.init
 	
 	init_level
+	
+C_PAUSE	equ 2
 		
 x1	lda pmg.draw_blob.jumptype
 	bne x2
 x3	move_level
 	pmg.draw_blob
-	control
+
+	lda 20
+	add #C_PAUSE ;pause
+	sta 21
+x11	control
 	check_colision
-	pause 20
+	lda 20
+	cmp 21
+	bne x11
 	
 	jmp x1
 x2	move_level	;long jump (double speed)
-	pause 10
+	
+	lda 20
+	add #C_PAUSE/2 ;pause
+	sta 21
+x12	control
+	check_colision
+	lda 20
+	cmp 21
+	bne x12
+	
 	move_level
 	pmg.draw_blob
-	control
+	
+	lda 20
+	add #C_PAUSE/2 ;pause
+	sta 21
+x13	control
 	check_colision
-	pause 10
+	lda 20
+	cmp 21
+	bne x13
 	
 	jmp x1
 	
@@ -112,8 +135,8 @@ x2	move_level	;long jump (double speed)
 	lda trig0
 	bne x0
 	
-	lda move_level.phase
-	a_in #0 #2 x1
+	lda pmg.draw_blob.jumpphase
+	a_in #6 #7 x1
 	mva #$04 colbk	
 x0	rts
 x1	mva #1 pmg.draw_blob.jump	;jump command detected
@@ -123,13 +146,18 @@ x1	mva #1 pmg.draw_blob.jump	;jump command detected
 	
 .proc	check_colision
 
-	lda move_level.phase
+	lda pmg.draw_blob.jumpphase
+	cmp #0
 	beq x_push
-	cmp #6
+	cmp #2
 	beq x_green
 	rts
 	
 x_green	;jumped off the normal column
+	ldx lastphase
+	cpx #2	;was handled already
+	jeq x0	
+	sta lastphase
 	;check what kind of column is under player
 	lda draw_column.ldindex
 	sub #13
@@ -138,8 +166,15 @@ x_green	;jumped off the normal column
 	a_in #'a' #'f' x4
 	;todo: handle other stuff
 	rts
-x4	sub #'a'
+x4	ldx pmg.draw_blob.jumptype
+	cpx #1
+	bne x6
 	tax
+	dew ptr1	;dew uses accumulator
+	dew ptr2
+	txa
+	
+x6	sub #'a'
 	bne x5
 	
 	mva #$6a ptr1v ;greens on higher columns
@@ -151,6 +186,10 @@ x5	mva #$74 ptr1v ;greens on low columns
 	jmp x3
 	
 x_push	;jumped on the normal column
+	ldx lastphase
+	cpx #0	;was handled already
+	beq x0	
+	sta lastphase
 	;check what kind of column is under player
 	lda draw_column.ldindex
 	sub #13
@@ -188,6 +227,7 @@ ptr2v	equ *-4
 ptr2	equ *-2
 x0	rts
 
+lastphase	dta 9
 ;coltops1	dta <[vram+9*40+10], <[vram+7*40+10], <[vram+5*40+10]
 
 coltops1
