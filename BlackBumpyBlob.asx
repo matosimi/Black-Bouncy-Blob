@@ -85,10 +85,13 @@ loop	txa
 	
 	init_level
 	
-C_PAUSE	equ 2
+C_PAUSE	equ 10
 		
 x1	lda pmg.draw_blob.jumptype
-	bne x2
+	beq x3
+	cmp #1
+	beq x2 ;long
+	
 x3	move_level
 	pmg.draw_blob
 
@@ -137,11 +140,27 @@ x13	control
 	
 	lda pmg.draw_blob.jumpphase
 	a_in #6 #7 x1
-	mva #$04 colbk	
+	;mva #$04 colbk	
 x0	rts
-x1	mva #1 pmg.draw_blob.jump	;jump command detected
-	mva #$0f colbk
+x1	
+	lda draw_column.ldindex
+	sub #13
+	tax
+	lda leveldata+1,x
+	sta tmp
+	lda leveldata,x
+	a_lt tmp x3 ;high jump
+	beq x0 ;normal jump
+	a_ge tmp x4 ;fall jump
+	mva #1 pmg.draw_blob.jump	;jump command detected - long jump
+	;mva #$0f colbk
 	rts
+x3	mva #2 pmg.draw_blob.jump	;high jump
+	rts
+x4	mva #3 pmg.draw_blob.jump
+	rts
+	
+tmp 	dta 0
 .endp
 	
 .proc	check_colision
@@ -435,8 +454,20 @@ enable	dta 0
 .proc	draw_blob
 	lda ypos
 	ldx jumpphase
-	add normjump,x
-	sta ypos
+	ldy jumptype
+	cpy #2
+	beq x20
+	cpy #3 ;falljump
+	beq x23	
+	
+x22	add normjump,x
+	jmp x21
+	
+x23	add falljump,x
+	jmp x21
+	
+x20	add bigjump,x
+x21	sta ypos
 	tay
 	
 	ldx #45
@@ -457,10 +488,11 @@ x1	lda plrdata,x
 x0	rts
 
 normjump	dta -6,-3,-1,0,0,1,3,6
-bigjump	dta -8,-8,-4,-2,-2,-1,-1,0
+bigjump	dta -8,-4,-4,-2,-1,0,1,2
+falljump	dta -2,-1,0,1,2,4,4,8
 jumpphase	dta 0
 ypos	dta 122
-jumptype	dta 0	;0=no special jump, just normal one
+jumptype	dta 0	;0=normal,1=long,2=high(big)
 jump	dta 0
 .endp
 
@@ -539,7 +571,7 @@ nmi_vbi	jmp (vbi_ptr)
 gamefnt	ins "bbb.fnt"
 	
 leveldata	
-	dta c"aaaaAaaaaaAaaaabaaaaabaaaaababaaaaaabbbbbbabbbbb"
+	dta c"aababababaAaaaabaaaaabaaaaababaaaaaabbbbbbabbbbb"
 ;:256	dta c"a"
 	dta c"aaaaaaaabcdddcbaAaaaAabccCcCcbabBbcdecdcbaaaAaAaAabcCcC"
 	dta c"caaaabbbaaabbbaaabababbbcbbbcbbbcCcccdddeeEeEeE"
