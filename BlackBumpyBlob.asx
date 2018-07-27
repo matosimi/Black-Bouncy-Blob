@@ -72,8 +72,16 @@ code2
 	ini code ;init
 	sei
 	detect_video_system
+
+
+C_PAUSE	equ 20
+C_JNORM	equ 0
+C_JLONG	equ 1
+C_JHIGH	equ 2
+C_JDOWN	equ 3
+
 .local	game
-	init_ingamescreen
+start	init_ingamescreen
 /*
 	ldx #0
 loop	txa
@@ -85,11 +93,11 @@ loop	txa
 	
 	init_level
 	
-C_PAUSE	equ 10
+
 		
 x1	lda pmg.draw_blob.jumptype
 	beq x3
-	cmp #1
+	cmp #C_JLONG
 	beq x2 ;long
 	
 x3	move_level
@@ -104,14 +112,17 @@ x11	control
 	cmp 21
 	bne x11
 	
-	jmp x1
+	lda death
+	jeq x1
+	jmp rip
+	
 x2	move_level	;long jump (double speed)
 	
 	lda 20
 	add #C_PAUSE/2 ;pause
 	sta 21
-x12	control
-	check_colision
+x12	check_colision
+	control
 	lda 20
 	cmp 21
 	bne x12
@@ -122,71 +133,143 @@ x12	control
 	lda 20
 	add #C_PAUSE/2 ;pause
 	sta 21
-x13	control
-	check_colision
+x13	check_colision
+	control
 	lda 20
 	cmp 21
 	bne x13
 	
-	jmp x1
+	lda death
+	jeq x1
+	jmp rip
+
+
+rip	mva #32 repeat
+	mva #0 scroll_left_soft.hsc
+	sta hscrol
+	sta pmg.draw_blob.jumpphase
+	sta pmg.draw_blob.jumptype
+	sta pmg.draw_blob.jumpnext
+	mva #122 pmg.draw_blob.ypos
+
+	lda #0
+.rept	10,#+1
+	sta vram+40*:1+36
+	sta vram+40*:1+37
+.endr
+
+x90	dec repeat
+	lda repeat
+	jeq start
 	
+	mva #1 scroll_left.enable
+	scroll_left
+	pause 2
+	jmp x90
+
+repeat	dta 0	
 
 .endl
 	
 	
 .proc	control
-	lda trig0
-	bne x0
-	
+		
 	lda pmg.draw_blob.jumpphase
 	a_in #6 #7 x1
 	;mva #$04 colbk	
 x0	rts
-x1	
+x1	lda trig0
+	bne x0
+	mva #1 do_jump
+	rts
+do_jump	equ 0
+.endp
+	
+.proc	update_whats_under
 	lda draw_column.ldindex
+	
+	cmp index
+	beq x0	;already updated
+	
+	sta index
 	sub #13
 	tax
-	lda leveldata+1,x
-	sta tmp
-	lda leveldata,x
-	a_lt tmp x3 ;high jump
-	beq x0 ;normal jump
-	a_ge tmp x4 ;fall jump
-	mva #1 pmg.draw_blob.jump	;jump command detected - long jump
-	;mva #$0f colbk
-	rts
-x3	mva #2 pmg.draw_blob.jump	;high jump
-	rts
-x4	mva #3 pmg.draw_blob.jump
-	rts
 	
-tmp 	dta 0
+	ldy #0
+x1	mva leveldata,x under,y
+	a_in #'a' #'f' x2
+	a_in #'A' #'F' x3
+x10	inx
+	iny
+	cpy #3
+	bne x1
+x0	rts
+
+x2	sub #'a'
+	sta height,y
+	jmp x10
+	
+x3	sub #'A'
+	sta height,y
+	jmp x10
+
+index	dta 0
 .endp
+
+under	dta 0,0,0	;what kind is this column
+height	dta 0,0,0 ;what height is this column
+death	dta 0
 	
 .proc	check_colision
 
+	update_whats_under
+
 	lda pmg.draw_blob.jumpphase
 	cmp #0
-	beq x_push
+	jeq x_push
 	cmp #2
-	beq x_green
+	jeq x_green
+	cmp #4
+	jeq x_splat ;death?
+	cmp #7
+	jeq x_jmpdec ;decide jump type
 	rts
 	
+x_splat	;check if bumped into higher column
+	ldx lastphase
+	cpx #4	;was handled already
+	jeq x0
+	;check what kind of column is under player
+	mva #4 lastphase
+	lda under
+	a_in #'a' #'f' x14
+	rts
+x14	lda under+1
+	a_in #'a' #'f' x15
+	;handle others
+x15	lda under+1
+	cmp under
+	beq x10 ;same column in front
+	a_ge under x16	
+x10	rts
+x16	lda pmg.draw_blob.jumptype
+	cmp #C_JHIGH
+	beq x10	;if high jump -> ok
+	mva #1 death
+	rts
+
 x_green	;jumped off the normal column
 	ldx lastphase
 	cpx #2	;was handled already
 	jeq x0	
 	sta lastphase
 	;check what kind of column is under player
-	lda draw_column.ldindex
-	sub #13
-	tax
-	lda leveldata,x
+	lda under
 	a_in #'a' #'f' x4
 	;todo: handle other stuff
 	rts
 x4	ldx pmg.draw_blob.jumptype
-	cpx #1
+	cpx #C_JLONG
 	bne x6
 	tax
 	dew ptr1	;dew uses accumulator
@@ -204,20 +287,21 @@ x5	mva #$74 ptr1v ;greens on low columns
 	mva #$75 ptr2v
 	jmp x3
 	
-x_push	;jumped on the normal column
+x_push	;just touched (jumped on) the column
 	ldx lastphase
 	cpx #0	;was handled already
 	beq x0	
 	sta lastphase
 	;check what kind of column is under player
-	lda draw_column.ldindex
-	sub #13
-	tax
-	lda leveldata,x
-	a_in #'a' #'f' x1
-	;todo: handle other options
+	lda under
+	a_in #'a' #'f' x1 ;normal column
+	a_in #'A' #'F' x30 ;red spike column
 	rts
+x30	mva #1 death
+	rts
+		
 x1	;normal column=> green
+	lda under
 	sub #'a'
 	tax
 	mva coltops1,x ptr1
@@ -244,7 +328,38 @@ ptr1	equ *-2
 	mva #$73 vram+9*40+11
 ptr2v	equ *-4
 ptr2	equ *-2
+
 x0	rts
+
+x_jmpdec	;decide what kind of jump to do
+	lda control.do_jump
+	beq x01 ;no jump
+	
+	;jump pressed
+	lda height
+	a_lt height+1 x04
+	
+	;long jump (so far does not care about target height)
+	mva #C_JLONG pmg.draw_blob.jumpnext
+	rts	
+	
+x01	;no jump pressed
+	lda height
+	cmp height+1
+	beq x02
+	a_lt height+1 x02
+
+	;jump down
+x03	mva #C_JDOWN pmg.draw_blob.jumpnext
+	rts
+	
+	;normal jump
+x02	mva #C_JNORM pmg.draw_blob.jumpnext
+	rts
+	
+x04	;high jump
+	mva #C_JHIGH pmg.draw_blob.jumpnext
+	rts
 
 lastphase	dta 9
 ;coltops1	dta <[vram+9*40+10], <[vram+7*40+10], <[vram+5*40+10]
@@ -289,7 +404,11 @@ dl	dta $70,$70,$70,$42+$10,a(vram)
 	
 ;init level
 .proc	init_level
+	mva #0 draw_column.ldindex
+	sta death
+	sta update_whats_under.index
 	mva #12 repeat
+	
 x2	
 	draw_column
 	mva #1 scroll_left.enable
@@ -483,8 +602,9 @@ x1	lda plrdata,x
 	cmp #8
 	bne x0
 	mva #0 jumpphase
-	mva jump jumptype
-	mva #0 jump
+	mva jumpnext jumptype
+	mva #0 jumpnext
+	sta control.do_jump
 x0	rts
 
 normjump	dta -6,-3,-1,0,0,1,3,6
@@ -493,7 +613,7 @@ falljump	dta -2,-1,0,1,2,4,4,8
 jumpphase	dta 0
 ypos	dta 122
 jumptype	dta 0	;0=normal,1=long,2=high(big)
-jump	dta 0
+jumpnext	dta 0
 .endp
 
 plrdata	
