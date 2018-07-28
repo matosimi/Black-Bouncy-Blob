@@ -43,7 +43,7 @@ vbi_ptr	equ $a0
 dli_ptr	equ $a2
 ntsc	equ $a7 ;0=pal,1=ntsc
 ntsctimer	equ $a8 ;6th frame counter
-
+level	equ $a9;
 
 
 	org code
@@ -95,6 +95,7 @@ C_JDOWN	equ 3
 C_JLONGD	equ 4	;long and down at the same time
 
 .local	game
+	mva #0 level
 start	jsr titlescreen.main
 	init_ingamescreen
 	
@@ -219,7 +220,8 @@ x0	rts
 .proc	control
 		
 	lda pmg.draw_blob.jumpphase
-	a_in #6 #7 x1
+	;a_ge #4 x1
+	jmp x1
 	;mva #$04 colbk	
 x0	rts
 x1	clicker
@@ -241,7 +243,9 @@ do_jump	dta 0
 	mva height heightold
 	
 	ldy #0
-x1	mva leveldata,x under,y
+x1	lda leveldata,x 
+ptr1	equ *-2
+	sta under,y
 	a_in #'a' #'f' x2
 	a_in #'A' #'F' x3
 x10	inx
@@ -372,10 +376,14 @@ x_push	;just touched (jumped on) the column
 	sta lastphase
 	;check what kind of column is under player
 	lda under
+	cmp #' '
+	beq x31	;next level
 	a_in #'a' #'f' x1 ;normal column
 	a_in #'A' #'F' x30 ;red spike column
 	rts
 x30	mva #1 death
+	rts
+x31	next_level
 	rts
 		
 x1	;normal column=> green
@@ -421,11 +429,40 @@ x0	rts
 	rts
 .endp
 
+.proc	next_level
+	inc level
+	lda level
+	a_lt #3 x1
+	mva #0 level
+:3	dec txtbottom+8
+x1	inc txtbottom+8
+	mva #1 death
+	lda level
+	beq xl0
+	cmp #1
+	beq xl1
+	cmp #2
+	beq xl2
+	;? it should never get here
+	dta 2
+	
+xl0	mwa #lvl1 update_whats_under.ptr1
+	mwa #lvl1	draw_column.ptr3
+	rts
+xl1	mwa #lvl2 update_whats_under.ptr1
+	mwa #lvl2	draw_column.ptr3
+	rts
+xl2	mwa #lvl3 update_whats_under.ptr1
+	mwa #lvl3	draw_column.ptr3
+	rts
+
+	 
+.endp
 
 x_jmpdec	;decide what kind of jump to do
 	ldx lastphase
 	cpx #7
-	beq x0
+	jeq x0
 	
 	sta lastphase
 	lda control.do_jump
@@ -605,6 +642,7 @@ x1	draw_column
 
 	ldx ldindex
 	lda leveldata,x
+ptr3	equ *-2
 	a_in #'a' #'f' norm
 	a_in #'A' #'F' red
 	lda #10 ;empty column
@@ -823,13 +861,25 @@ nmi_vbi	jmp (vbi_ptr)
 gamefnt	ins "bbb.fnt"
 	
 leveldata	
-	dta c"     aaaaaaaaa"
-	dta c"aababababaAaaaabaaaaabaaaaababaaaaaabbbbbbabbbbb"
-;:256	dta c"a"
-	dta c"aaaaaaaabcdddcbaAaaaAabccCcCcbabBbcdecdcbaaaAaAaAabcCcC"
-	dta c"caaaabbbaaabbbaaabababbbcbbbcbbbcCcccdddeeEeEeE"
-:256	dta c"a"
-	
+lvl1	dta c"     aaaaaaaaaaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaa"
+	dta c"aaaaaaaaaaaaaaaaaaaabaaaaaaaaaabaaaaaaaaaaabaaaa"
+	dta c"aaaaabbbbbbbaaaaabbbbbbaaaaabbbbabbbbbaaaaaaaaaa"
+	dta c"aaaaaaaaaaabbbbbbbccccccdddddddcccccddddddcccccc"
+	dta c"bbbbbaaaaaaaaaaabaaaabaaaabbbaaaaabaaaaaaaaaaaaa"
+	dta c"aaaaaaa                                         "
+lvl2	dta c"     aaaaaaaaaabbbbbbbAbbbbbbaaaaaAaaaaaAaAaAaaa"
+	dta c"aaabbbbbbbbbbBbbbbccccCccbbaaaaaaaaaaaaaaaaaaaaa"
+	dta c"aabbbcccdddcccbbbaaabbbcccdddcccbbaaaaaAaaaaaaaa"
+	dta c"aaabbbbbbAbBbbbAaaaaaaabbbbbbAbBbbbAbbbbbbbbbbbb"
+	dta c"aAaAaAaAaAaAaAaAaaaaabcdeeeeEeeeeddccbbaaaaaaaa "
+	dta c"                                                "	
+lvl3	dta c"     aaaaaaaaaaaababababaAaaaabaaaaabaaaaababaaa"
+	dta c"aaabbbbbbabbbbbaaaaaaaabcdddccbbaAaaaAabccCcCcbb"
+	dta c"abBbcdecdccbbaaaAaAaAabcCcCcaaaabbbaaabbbaaababa"
+	dta c"bbbcbbbcbbbcCcccddCddCdCddCdCdccbbaaaaaaaaaaaaaa"
+	dta c"aaaaabbbcccBccBccbbaAaAaAaaa                    "
+	dta c"                                                "	
+
 	
 	
 .local	titlescreen
