@@ -54,7 +54,7 @@ ntsctimer	equ $a8 ;6th frame counter
 	mva #$34 $2c6
 	mva #$06 $2c8
 	
-	pause 25
+	pause 2 ;5
 	
 	mva #$ff portb ;turn on osrom a load next block
 	rts
@@ -95,7 +95,8 @@ C_JDOWN	equ 3
 C_JLONGD	equ 4	;long and down at the same time
 
 .local	game
-start	jsr titlescreen.main
+start	//jsr rmt.rastermusictracker+9
+	//jsr titlescreen.main
 	init_ingamescreen
 /*
 	ldx #0
@@ -121,7 +122,7 @@ x1	lda pmg.draw_blob.jumptype
 x3	move_level
 	pmg.draw_blob
 
-	lda 20
+	lda 2
 	add #C_PAUSE ;pause
 	sta 21
 x11	control
@@ -774,7 +775,7 @@ leveldata
 	opt h+
 	
 .local	rmt
-	STEREOMODE = 0 ;custom stereo mode
+	STEREOMODE = 2 ;RLLR
 	org player
 	icl 'rmtplayr.a65'
 	
@@ -790,32 +791,18 @@ x1	jsr rmt.RASTERMUSICTRACKER+3
 .endp
 
 .proc	init
-	lda soundmode
-	and #$01
-	beq x1
 	play_music
-	rts
-x1	play_silence
 	rts
 .endp
 
 .proc	play_music
-	lda #7 ;songline				;starting song line 0-255 to A reg	
+	lda #0 ;songline				;starting song line 0-255 to A reg	
 	ldx #<msx					;low byte of RMT module to X reg
 	ldy #>msx					;hi byte of RMT module to Y reg
 	jsr rmt.RASTERMUSICTRACKER
 	rts
 .endp
 
-.proc	play_silence
-	lda #$3d ;songline				;starting song line 0-255 to A reg	
-	ldx #<msx					;low byte of RMT module to X reg
-	ldy #>msx					;hi byte of RMT module to Y reg
-	jsr rmt.RASTERMUSICTRACKER
-	rts
-.endp
-
-soundmode	dta 0
 	
 .endl	
 	
