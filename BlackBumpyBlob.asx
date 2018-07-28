@@ -35,7 +35,8 @@ mypmbase	equ $0c00
 vram	equ $1000
 vram2	equ $1400
 code	equ $2000
-
+msx	equ $8000
+player	equ $a000
 
 ;variables
 vbi_ptr	equ $a0
@@ -53,7 +54,7 @@ ntsctimer	equ $a8 ;6th frame counter
 	mva #$34 $2c6
 	mva #$06 $2c8
 	
-	pause 1 ;25
+	pause 25
 	
 	mva #$ff portb ;turn on osrom a load next block
 	rts
@@ -65,11 +66,23 @@ idl	dta $70,$70,$70,$48,a(gr3)
 .endl
 ;240 B
 gr3	ins "bbb.gr3"
-	dta "    ABBUC Software Wettbewerb 2018       "
-
-code2
+	dta "       ABBUC Software Contest 2018         "
 
 	ini code ;init
+
+code2
+;g2f labels	
+	org $f0
+
+fcnt	.ds 2
+fadr	.ds 2
+fhlp	.ds 2
+cloc	.ds 1
+regA	.ds 1
+regX	.ds 1
+regY	.ds 1
+	
+	org code2
 	sei
 	detect_video_system
 
@@ -82,7 +95,8 @@ C_JDOWN	equ 3
 C_JLONGD	equ 4	;long and down at the same time
 
 .local	game
-start	init_ingamescreen
+start	jsr titlescreen.main
+	init_ingamescreen
 /*
 	ldx #0
 loop	txa
@@ -90,8 +104,9 @@ loop	txa
 	inx
 	bne loop
 */	
-	pmg.init
 	
+	pmg.init
+	rmt.init
 	init_level
 	
 
@@ -426,6 +441,7 @@ gamevbi	phr
 	mva #$0f colpm0
 	mva #$00 colpm0+1
 	mva #01 prior
+	rmt.play
 	/*lda 20
 	and #$03
 	bne x0
@@ -744,5 +760,66 @@ leveldata
 	dta c"aaaaaaaabcdddcbaAaaaAabccCcCcbabBbcdecdcbaaaAaAaAabcCcC"
 	dta c"caaaabbbaaabbbaaabababbbcbbbcbbbcCcccdddeeEeEeE"
 :256	dta c"a"
+	
+	
+	
+.local	titlescreen
+	.align $400
+	icl 'gfx/exp/bbb.asx'
+.endl
+
+	org msx
+	opt h-
+	ins "msx/chip3_stripped.rmt"
+	opt h+
+	
+.local	rmt
+	STEREOMODE = 0 ;custom stereo mode
+	org player
+	icl 'rmtplayr.a65'
+	
+.proc	play
+	lda ntsc
+	beq x1
+	lda ntsctimer
+	cmp #255 ;skip 1 frame because of ntsc
+	bne x1
+	rts
+x1	jsr rmt.RASTERMUSICTRACKER+3
+	rts
+.endp
+
+.proc	init
+	lda soundmode
+	and #$01
+	beq x1
+	play_music
+	rts
+x1	play_silence
+	rts
+.endp
+
+.proc	play_music
+	lda #7 ;songline				;starting song line 0-255 to A reg	
+	ldx #<msx					;low byte of RMT module to X reg
+	ldy #>msx					;hi byte of RMT module to Y reg
+	jsr rmt.RASTERMUSICTRACKER
+	rts
+.endp
+
+.proc	play_silence
+	lda #$3d ;songline				;starting song line 0-255 to A reg	
+	ldx #<msx					;low byte of RMT module to X reg
+	ldy #>msx					;hi byte of RMT module to Y reg
+	jsr rmt.RASTERMUSICTRACKER
+	rts
+.endp
+
+soundmode	dta 0
+	
+.endl	
+	
+	
+	
 	
 	run game
