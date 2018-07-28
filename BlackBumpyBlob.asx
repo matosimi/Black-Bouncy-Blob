@@ -168,6 +168,7 @@ x90	dec repeat
 	mva #1 scroll_left.enable
 	scroll_left
 	pause 2
+	mva random colpm0+1
 	jmp x90
 
 repeat	dta 0	
@@ -279,8 +280,11 @@ x_green	;jumped off the normal column
 	rts
 x4	ldx pmg.draw_blob.jumptype
 	cpx #C_JLONG
+	beq x7
+	cpx #C_JLONGD
 	bne x6
-	tax
+	
+x7	tax
 	dew ptr1	;dew uses accumulator
 	dew ptr2
 	txa
@@ -339,6 +343,19 @@ ptr2v	equ *-4
 ptr2	equ *-2
 
 x0	rts
+
+.proc	init
+	ldx #0
+	mva coltops1,x ptr1
+	sta ptr2
+	mva coltops2,x ptr1+1
+	sta ptr2+1
+	inw ptr2
+	mva #$72 ptr1v ;greens on low columns
+	mva #$73 ptr2v	
+	rts
+.endp
+
 
 x_jmpdec	;decide what kind of jump to do
 	ldx lastphase
@@ -429,6 +446,8 @@ dl	dta $70,$70,$70,$42+$10,a(vram)
 	sta update_whats_under.index
 	mva #13 repeat
 	mva #7 move_level.phase
+	
+	check_colision.init
 	
 x2	
 	draw_column
@@ -587,6 +606,12 @@ enable	dta 0
 .proc	init
 	mva #88 hposp0
 	sta hposp0+1
+	ldx #0
+	lda #0
+x1	sta mypmbase,x
+	sta mypmbase+$100,x
+	dex
+	bne x1
 	draw_blob
 	rts
 .endp
