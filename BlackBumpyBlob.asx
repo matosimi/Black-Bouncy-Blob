@@ -214,6 +214,9 @@ do_jump	dta 0
 	sub #13
 	tax
 	
+	mva under underold ;keep 1 old height and under
+	mva height heightold
+	
 	ldy #0
 x1	mva leveldata,x under,y
 	a_in #'a' #'f' x2
@@ -236,7 +239,9 @@ index	dta 0
 .endp
 
 under	dta 0,0,0	;what kind is this column
+underold	dta 0
 height	dta 0,0,0 ;what height is this column
+heightold	dta 0
 death	dta 0
 	
 .proc	check_colision
@@ -250,9 +255,31 @@ death	dta 0
 	jeq x_green
 	cmp #4
 	jeq x_splat ;death?
+	cmp #6
+	jeq x_splatl ;long jump splat
 	cmp #7
 	jeq x_jmpdec ;decide jump type
 	rts
+	
+
+;only for long jump	
+x_splatl	;check if bumped into higher column
+	ldx lastphase
+	cpx #6	;was handled already
+	jeq x0
+	;check what kind of column is under player
+	sta lastphase
+	lda pmg.draw_blob.jumptype
+	cmp #C_JLONG	;long jump 
+	beq x20
+	rts
+
+x20	lda underold
+	a_lt under+1 x21
+	rts
+x21	mva #1 death
+	rts
+
 	
 x_splat	;check if bumped into higher column
 	ldx lastphase
@@ -387,6 +414,7 @@ x_jmpdec	;decide what kind of jump to do
 	
 	cmp height+2
 	beq x05
+	a_lt height+2 x05
 	;long jump down
 	mva #C_JLONGD pmg.draw_blob.jumpnext
 	rts	
@@ -772,7 +800,7 @@ nmi_vbi	jmp (vbi_ptr)
 gamefnt	ins "bbb.fnt"
 	
 leveldata	
-	dta c"aaaaaaaa"
+	dta c"aaabaaaa"
 	dta c"aababababaAaaaabaaaaabaaaaababaaaaaabbbbbbabbbbb"
 ;:256	dta c"a"
 	dta c"aaaaaaaabcdddcbaAaaaAabccCcCcbabBbcdecdcbaaaAaAaAabcCcC"
