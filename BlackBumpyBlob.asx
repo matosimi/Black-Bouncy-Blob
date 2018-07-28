@@ -97,19 +97,28 @@ C_JLONGD	equ 4	;long and down at the same time
 .local	game
 start	jsr titlescreen.main
 	init_ingamescreen
-/*
-	ldx #0
-loop	txa
-	sta vram,x
-	inx
-	bne loop
-*/	
+	
+	mva #0 scroll_left_soft.hsc
+	sta hscrol
+	sta pmg.draw_blob.jumpphase
+	sta pmg.draw_blob.jumptype
+	sta pmg.draw_blob.jumpnext
+	mva #122 pmg.draw_blob.ypos
 	
 gstart	pmg.init
-	rmt.init
 	init_level
 	
+	ldx 20
+	dex
+x20	clicker
+	cpx 20
+	beq start ;jump to title screen after 5 seconds
+	lda control.do_jump
+	beq x20
+	mva #0 control.do_jump
 
+	rmt.init
+	pause 2
 		
 x1	lda pmg.draw_blob.jumptype
 	beq x3
@@ -169,7 +178,8 @@ rip	mva #32 repeat
 	sta pmg.draw_blob.jumptype
 	sta pmg.draw_blob.jumpnext
 	mva #122 pmg.draw_blob.ypos
-
+	mva #1 rmt.stop
+			
 	lda #0
 .rept	10,#+1
 	sta vram+40*:1+36
@@ -190,6 +200,21 @@ repeat	dta 0
 
 .endl
 	
+.proc	clicker
+	lda trig0
+	beq x10
+	
+	lda skctl
+	cmp #$f7
+	beq x10
+	and #$04
+	beq x10
+	rts	
+x10	mva #1 control.do_jump
+x0	rts
+	
+.endp
+	
 	
 .proc	control
 		
@@ -197,9 +222,7 @@ repeat	dta 0
 	a_in #6 #7 x1
 	;mva #$04 colbk	
 x0	rts
-x1	lda trig0
-	bne x0
-	mva #1 do_jump
+x1	clicker
 	rts
 do_jump	dta 0
 .endp
@@ -489,7 +512,7 @@ dl	dta $70,$70,$70,$44,a(txttop)
 :7	dta 4
 	dta $41,a(dl)
 	
-txttop	dta d'    BLACK BUMPY BLOB',d' PREVIEW      '*
+txttop	dta d'   BLACK BOUNCY BLOB',d' PREVIEW      '*
 txtbottom dta d' LEVEL: 1                       '
 	dta d'                                '
 	dta d'                                '
@@ -505,7 +528,7 @@ txtbottom dta d' LEVEL: 1                       '
 	mva #0 draw_column.ldindex
 	sta death
 	sta update_whats_under.index
-	mva #13 repeat
+	mva #18 repeat
 	mva #7 move_level.phase
 	
 	check_colision.init
@@ -800,7 +823,7 @@ nmi_vbi	jmp (vbi_ptr)
 gamefnt	ins "bbb.fnt"
 	
 leveldata	
-	dta c"aaabaaaa"
+	dta c"     aaaaaaaaa"
 	dta c"aababababaAaaaabaaaaabaaaaababaaaaaabbbbbbabbbbb"
 ;:256	dta c"a"
 	dta c"aaaaaaaabcdddcbaAaaaAabccCcCcbabBbcdecdcbaaaAaAaAabcCcC"
@@ -825,11 +848,16 @@ leveldata
 	icl 'rmtplayr.a65'
 	
 .proc	play
+	/*
 	lda ntsc
 	beq x1
 	lda ntsctimer
 	cmp #255 ;skip 1 frame because of ntsc
 	bne x1
+	rts*/
+	lda stop
+	beq x1
+	jsr rmt.RASTERMUSICTRACKER+9
 	rts
 x1	jsr rmt.RASTERMUSICTRACKER+3
 	rts
@@ -837,6 +865,7 @@ x1	jsr rmt.RASTERMUSICTRACKER+3
 
 .proc	init
 	play_music
+	mva #0 stop
 	rts
 .endp
 
@@ -847,9 +876,9 @@ x1	jsr rmt.RASTERMUSICTRACKER+3
 	jsr rmt.RASTERMUSICTRACKER
 	rts
 .endp
-	
+
+stop	dta 0	
 .endl	
-	
 	
 	
 	
