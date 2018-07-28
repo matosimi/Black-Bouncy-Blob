@@ -79,6 +79,7 @@ C_JNORM	equ 0
 C_JLONG	equ 1
 C_JHIGH	equ 2
 C_JDOWN	equ 3
+C_JLONGD	equ 4	;long and down at the same time
 
 .local	game
 start	init_ingamescreen
@@ -99,6 +100,8 @@ x1	lda pmg.draw_blob.jumptype
 	beq x3
 	cmp #C_JLONG
 	beq x2 ;long
+	cmp #C_JLONGD
+	beq x2 ;long+down
 	
 x3	move_level
 	pmg.draw_blob
@@ -241,6 +244,12 @@ x_splat	;check if bumped into higher column
 	jeq x0
 	;check what kind of column is under player
 	mva #4 lastphase
+	lda pmg.draw_blob.jumptype
+	cmp #C_JLONG	;long jump - no bad colision possible
+	beq x10
+	cmp #C_JLONGD	;long jump + down
+	beq x10
+	
 	lda under
 	a_in #'a' #'f' x14
 	rts
@@ -332,6 +341,11 @@ ptr2	equ *-2
 x0	rts
 
 x_jmpdec	;decide what kind of jump to do
+	ldx lastphase
+	cpx #7
+	beq x0
+	
+	stx lastphase
 	lda control.do_jump
 	beq x01 ;no jump
 	
@@ -339,8 +353,10 @@ x_jmpdec	;decide what kind of jump to do
 	lda height
 	a_lt height+1 x04
 	
-	;long jump (so far does not care about target height)
-	mva #C_JLONG pmg.draw_blob.jumpnext
+	cmp height+2
+	beq x05
+	;long jump down
+	mva #C_JLONGD pmg.draw_blob.jumpnext
 	rts	
 	
 x01	;no jump pressed
@@ -359,6 +375,10 @@ x02	mva #C_JNORM pmg.draw_blob.jumpnext
 	
 x04	;high jump
 	mva #C_JHIGH pmg.draw_blob.jumpnext
+	rts
+	
+x05	;long jump
+	mva #C_JLONG pmg.draw_blob.jumpnext
 	rts
 
 lastphase	dta 9
@@ -574,9 +594,11 @@ enable	dta 0
 	lda ypos
 	ldx jumpphase
 	ldy jumptype
-	cpy #2
+	cpy #C_JHIGH
 	beq x20
-	cpy #3 ;falljump
+	cpy #C_JDOWN
+	beq x23
+	cpy #C_JLONGD
 	beq x23	
 	
 x22	add normjump,x
