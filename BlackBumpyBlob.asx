@@ -3,7 +3,7 @@
 
 ;ABBUC SW contest 2018
 ;E-Mail:	 matosimi@gmail.com
-
+;submission password: MAIIDuoI 
 
 hposp0	equ $d000
 hposm0	equ $d004
