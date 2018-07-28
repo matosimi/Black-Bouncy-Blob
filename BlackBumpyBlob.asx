@@ -87,7 +87,7 @@ regY	.ds 1
 	detect_video_system
 
 
-C_PAUSE	equ 20
+C_PAUSE	equ 2
 C_JNORM	equ 0
 C_JLONG	equ 1
 C_JHIGH	equ 2
@@ -95,8 +95,7 @@ C_JDOWN	equ 3
 C_JLONGD	equ 4	;long and down at the same time
 
 .local	game
-start	//jsr rmt.rastermusictracker+9
-	//jsr titlescreen.main
+start	jsr titlescreen.main
 	init_ingamescreen
 /*
 	ldx #0
@@ -106,7 +105,7 @@ loop	txa
 	bne loop
 */	
 	
-	pmg.init
+gstart	pmg.init
 	rmt.init
 	init_level
 	
@@ -122,7 +121,7 @@ x1	lda pmg.draw_blob.jumptype
 x3	move_level
 	pmg.draw_blob
 
-	lda 2
+	lda 20
 	add #C_PAUSE ;pause
 	sta 21
 x11	control
@@ -179,7 +178,7 @@ rip	mva #32 repeat
 
 x90	dec repeat
 	lda repeat
-	jeq start
+	jeq gstart
 	
 	mva #1 scroll_left.enable
 	scroll_left
@@ -756,6 +755,7 @@ nmi_vbi	jmp (vbi_ptr)
 gamefnt	ins "bbb.fnt"
 	
 leveldata	
+	dta c"aaaaaaaa"
 	dta c"aababababaAaaaabaaaaabaaaaababaaaaaabbbbbbabbbbb"
 ;:256	dta c"a"
 	dta c"aaaaaaaabcdddcbaAaaaAabccCcCcbabBbcdecdcbaaaAaAaAabcCcC"
@@ -775,7 +775,7 @@ leveldata
 	opt h+
 	
 .local	rmt
-	STEREOMODE = 2 ;RLLR
+	STEREOMODE = 0 ;custom stereo mode
 	org player
 	icl 'rmtplayr.a65'
 	
@@ -802,7 +802,6 @@ x1	jsr rmt.RASTERMUSICTRACKER+3
 	jsr rmt.RASTERMUSICTRACKER
 	rts
 .endp
-
 	
 .endl	
 	
