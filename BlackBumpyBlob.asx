@@ -185,7 +185,7 @@ x1	lda trig0
 	bne x0
 	mva #1 do_jump
 	rts
-do_jump	equ 0
+do_jump	dta 0
 .endp
 	
 .proc	update_whats_under
@@ -243,7 +243,7 @@ x_splat	;check if bumped into higher column
 	cpx #4	;was handled already
 	jeq x0
 	;check what kind of column is under player
-	mva #4 lastphase
+	sta lastphase
 	lda pmg.draw_blob.jumptype
 	cmp #C_JLONG	;long jump - no bad colision possible
 	beq x10
@@ -345,7 +345,7 @@ x_jmpdec	;decide what kind of jump to do
 	cpx #7
 	beq x0
 	
-	stx lastphase
+	sta lastphase
 	lda control.do_jump
 	beq x01 ;no jump
 	
@@ -427,7 +427,8 @@ dl	dta $70,$70,$70,$42+$10,a(vram)
 	mva #0 draw_column.ldindex
 	sta death
 	sta update_whats_under.index
-	mva #12 repeat
+	mva #13 repeat
+	mva #7 move_level.phase
 	
 x2	
 	draw_column
