@@ -433,6 +433,7 @@ gamevbi	phr
 	inc 20
 	mva #$00 colpf0 ;column color black
 	mva #$dd colpf0+1 ;light green
+	mva #$76 colpf0+2 ;blue
 	lda 20
 	and #$03
 	add #$36 
@@ -450,11 +451,27 @@ gamevbi	phr
 x0	plr
 	rti
 gamedli	rti
-dl	dta $70,$70,$70,$42+$10,a(vram)
-:15	dta $14 ;$14,04
-	dta $12
+
+	.align $100
+
+dl	dta $70,$70,$70,$44,a(txttop)
+	dta $44+$10,a(vram+40)
+:14	dta $14 ;$14,04
+	dta $44,a(txtbottom)
+:7	dta 4
 	dta $41,a(dl)
 	
+txttop	dta d'    BLACK BUMPY BLOB',d' PREVIEW      '*
+txtbottom dta d' LEVEL: 1                       '
+	dta d'                                '
+	dta d'                                '
+	dta d'                                '
+	dta d'                                '
+	dta d'  CREATED BY MATOSIMI AND JOSE  '
+	dta d'--------------------------------'
+	dta d'  ABBUC SOFTWARE CONTEST 2018   '
+	;dta d'                                '
+	;dta d'   HTTP://MATOSIMI.ATARI.ORG    '
 ;init level
 .proc	init_level
 	mva #0 draw_column.ldindex
