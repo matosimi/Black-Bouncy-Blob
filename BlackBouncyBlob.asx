@@ -1,4 +1,4 @@
-;BlackBumpyBlob - 21.07.2018
+;BlackBouncyBlob - 21.07.2018
 ;MatoSimi
 
 ;ABBUC SW contest 2018
@@ -54,7 +54,7 @@ level	equ $a9;
 	mva #$34 $2c6
 	mva #$06 $2c8
 	
-	pause 2 ;5
+	pause 50
 	
 	mva #$ff portb ;turn on osrom a load next block
 	rts
@@ -875,7 +875,7 @@ lvl2	dta c"     aaaaaaaaaabbbbbbbAbbbbbbaaaaaAaaaaaAaAaAaaa"
 	dta c"                                                "	
 lvl3	dta c"     aaaaaaaaaaaababababaAaaaabaaaaabaaaaababaaa"
 	dta c"aaabbbbbbabbbbbaaaaaaaabcdddccbbaAaaaAabccCcCcbb"
-	dta c"abBbcdecdccbbaaaAaAaAabcCcCcaaaabbbaaabbbaaababa"
+	dta c"abBbcdeddccbbaaaAaAaAabcCcCcbbaabbbaaabbbaaababa"
 	dta c"bbbcbbbcbbbcCcccddCddCdCddCdCdccbbaaaaaaaaaaaaaa"
 	dta c"aaaaabbbcccBccBccbbaAaAaAaaa                    "
 	dta c"                                                "	
