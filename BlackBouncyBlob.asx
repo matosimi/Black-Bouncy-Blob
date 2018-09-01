@@ -531,6 +531,7 @@ gamevbi	phr
 	mva #$0f colpm0
 	mva #$00 colpm0+1
 	mva #01 prior
+	mva #>logofnt chbase
 	rmt.play
 	/*lda 20
 	and #$03
@@ -539,18 +540,23 @@ gamevbi	phr
 	*/
 x0	plr
 	rti
-gamedli	rti
+	
+gamedli	pha
+	sta wsync
+	mva #>gamefnt chbase
+	pla
+	rti
 
 	.align $100
 
-dl	dta $70,$70,$70,$44,a(txttop)
+dl	dta $70,$70,$42,a(txttop),$82
 	dta $44+$10,a(vram)
 :16	dta $14 ;$14,04
 	dta $44,a(txtbottom)
 :7	dta 4
 	dta $41,a(dl)
 	
-txttop	dta d'   BLACK BOUNCY BLOB',d' PREVIEW      '*
+txttop	ins 'gfx\bbb_logo.atrmap.dat' ;line export 0,0 - 0,0
 txtbottom dta d' LEVEL: 1                       '
 	dta d'                                '
 	dta d'                                '
@@ -867,7 +873,6 @@ plrdata2
 	mva >mypmbase pmbase
 	;mva #1 sizep0+1
 	mva #8 consol
-	mva #>gamefnt chbase
 	rts
 .endp
 
@@ -902,7 +907,7 @@ nmi_vbi	jmp (vbi_ptr)
 ;assets
 	.align $400
 gamefnt	ins "bbb.fnt"
-	
+logofnt	ins "gfx\bbb_logo.fnt",0,32*8	
 leveldata	
 lvl1	dta c"     aaaaaaaaaaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaa"
 	dta c"aaaaaaaaaaaaaaaaaaaabaaaaaaaaaabaaaaaaaaaaabaaaa"
