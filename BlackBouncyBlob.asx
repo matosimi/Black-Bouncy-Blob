@@ -47,6 +47,7 @@ ntsc	equ $a7 ;0=pal,1=ntsc
 ntsctimer	equ $a8 ;6th frame counter
 level	equ $a9
 ypos	equ $aa ;y position incl.jump 
+dbgcount	equ $ab ;debug clicker counter
 
 
 	org code
@@ -219,9 +220,9 @@ repeat	dta 0
 	mva #0 control.do_jump ;reset clicker
 	rts	
 x10	lda control.do_jump
-	cmp #255
-	beq x0
+	bne x0
 	mva #1 control.do_jump
+	inc dbgcount
 x0	rts
 	
 .endp
@@ -550,6 +551,12 @@ gamevbi	phr
 	bne x0
 	pmg.draw_blob
 	*/
+
+	;debug info
+	mva control.do_jump txtbottom
+	mva trig0 txtbottom+1
+	mva skctl txtbottom+2
+	mva dbgcount txtbottom+3
 x0	plr
 	rti
 	
@@ -921,6 +928,7 @@ logofnt	ins "gfx\bbb_logo.fnt",0,25*8
 leveldata	
 lvl1	
 	dta c"     "
+:255	dta c"a"
 :6	dta c"aaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaa"
 	dta c"     aaaaa()aaaIJKLMaaz"
 	
