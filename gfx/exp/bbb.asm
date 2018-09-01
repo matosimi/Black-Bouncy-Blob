@@ -23,9 +23,9 @@ HEIGHT	= 30
 
 ; ---	MAIN PROGRAM
 	org $2000
-ant	dta $44,a(scr)
-	dta $04,$04,$04,$04,$84,$04,$04,$04,$04,$04,$04,$04,$84,$04,$04,$84
-	dta $04,$04,$04,$04,$04,$04,$04,$04,$04,$04,$04,$04,$04
+ant	dta $70
+	dta $70,$44,a(scr),$04,$84,$04,$04,$04,$04,$04,$04,$04,$04,$84,$04,$84,$04
+	dta $04,$04,$04,$04,$84,$04,$04,$04,$04,$84,$04,$04,$04
 	dta $41,a(ant)
 
 scr	ins "bbb.scr"
@@ -51,10 +51,6 @@ main
 	mva #$03 pmcntl		;enable players and missiles
 	eif
 
-	ift CHANGES		;if label CHANGES defined
-	jsr save_color		;then save all colors and set value 0 for all colors
-	eif
-
 	lda:cmp:req $14		;wait 1 frame
 
 	sei			;stop IRQ interrupts
@@ -67,8 +63,6 @@ main
 	mva #$c0 nmien		;switch on NMI+DLI again
 
 	ift CHANGES		;if label CHANGES defined
-
-	jsr fade_in		;fade in colors
 
 _lp	lda trig0		; FIRE #0
 	beq stop
@@ -83,8 +77,6 @@ _lp	lda trig0		; FIRE #0
 	lda skctl
 	and #$04
 	bne _lp			;wait to press any key; here you can put any own routine
-
-	jsr fade_out		;fade out colors
 
 	els
 
@@ -141,11 +133,11 @@ dli_start
 dli2
 	sta regA
 	lda >fnt+$400*$01
-	sta wsync		;line=48
+	sta wsync		;line=40
 	sta chbase
-	DLINEW dli6 1 0 0
+	DLINEW dli8 1 0 0
 
-dli6
+dli8
 	sta regA
 
 	sta wsync		;line=112
@@ -157,8 +149,26 @@ c5	lda #$00
 dli3
 	sta regA
 	lda >fnt+$400*$02
-	sta wsync		;line=136
+	sta wsync		;line=128
 	sta chbase
+	DLINEW dli4 1 0 0
+
+dli4
+	sta regA
+	lda >fnt+$400*$03
+	sta wsync		;line=176
+	sta chbase
+	DLINEW dli5 1 0 0
+
+dli5
+	sta regA
+	lda >fnt+$400*$04
+	sta wsync		;line=216
+	sta chbase
+	sta wsync		;line=217
+c6	lda #$02
+	sta wsync		;line=218
+	sta color0
 
 	lda regA
 	rti
@@ -199,18 +209,18 @@ VBL
 	sta chbase
 c0	lda #$06
 	sta colbak
+	lda #$02
+	sta chrctl
+	lda #$04
+	sta gtictl
 c1	lda #$02
 	sta color0
 c2	lda #$04
 	sta color1
 c3	lda #$0E
 	sta color2
-c4	lda #$08
+c4	lda #$0A
 	sta color3
-	lda #$02
-	sta chrctl
-	lda #$04
-	sta gtictl
 x0	lda #$00
 	sta hposp0
 	sta hposp1
@@ -243,12 +253,6 @@ quit
 .endp
 
 ; ---
-	ift CHANGES
-		ift FADECHR = 0
-		icl 'bbb.fad'
-		eif
-	eif
-
 	run main
 ; ---
 

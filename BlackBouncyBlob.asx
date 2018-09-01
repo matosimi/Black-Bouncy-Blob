@@ -664,7 +664,8 @@ ptr3	equ *-2
 	a_in #'a' #'f' norm
 	
 	;empty column
-	mwa #columndta+16*15 w1
+	mwa #columndta+16*50 w1
+	jmp x4
 	
 norm	sub #'a'
 	;sta tmp
@@ -919,7 +920,8 @@ nmi_vbi	jmp (vbi_ptr)
 ;assets
 	.align $400
 gamefnt	ins "bbb.fnt"
-logofnt	ins "gfx\bbb_logo.fnt",0,32*8	
+logofnt	ins "gfx\bbb_logo.fnt",0,25*8
+	.align $100	
 leveldata	
 lvl1	dta c"     aaaaaaaaaaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaa"
 	dta c"aaaaaaaaaaaaaaaaaaaabaaaaaaaaaabaaaaaaaaaaabaaaa"
@@ -943,7 +945,7 @@ lvl3	dta c"     aaaaaaaaaaaababababaAaaaabaaaaabaaaaababaaa"
 	
 	
 .local	titlescreen
-	.align $400
+	.align $1000
 	icl 'gfx/exp/bbb.asx'
 .endl
 
