@@ -90,7 +90,7 @@ regY	.ds 1
 	detect_video_system
 
 
-C_PAUSE	equ 2
+C_PAUSE	equ 2 ;2 ;20
 C_JNORM	equ 0
 C_JLONG	equ 1
 C_JHIGH	equ 2
@@ -119,7 +119,7 @@ x20	clicker
 	beq start ;jump to title screen after 5 seconds
 	lda control.do_jump
 	beq x20
-	mva #0 control.do_jump
+	mva #255 control.do_jump ;255=wait for clicker release
 
 	rmt.init
 	pause 2
@@ -207,14 +207,21 @@ repeat	dta 0
 .proc	clicker
 	lda trig0
 	beq x10
-	
 	lda skctl
 	cmp #$f7
 	beq x10
 	and #$04
 	beq x10
+	
+	lda control.do_jump
+	cmp #255
+	bne x0
+	mva #0 control.do_jump ;reset clicker
 	rts	
-x10	mva #1 control.do_jump
+x10	lda control.do_jump
+	cmp #255
+	beq x0
+	mva #1 control.do_jump
 x0	rts
 	
 .endp
@@ -470,6 +477,8 @@ x_jmpdec	;decide what kind of jump to do
 	sta lastphase
 	lda control.do_jump
 	beq x01 ;no jump
+	cmp #255 ;waiting for clicker release
+	beq x01 ;no jump (no toggle allowed)
 	
 	;jump pressed
 	lda height
@@ -819,7 +828,7 @@ x1	lda plrdata,x
 	mva #0 jumpphase
 	mva jumpnext jumptype
 	mva #0 jumpnext
-	sta control.do_jump
+	mva #255 control.do_jump ;wait for clicker release
 x0	rts
 
 normjump	;dta -6,-3,-1,0,0,1,3,6
