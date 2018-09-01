@@ -1,4 +1,4 @@
-;BlackBouncyBlob - 21.07.2018
+;BlackBumpyBlob - 21.07.2018
 ;MatoSimi
 
 ;ABBUC SW contest 2018
@@ -41,9 +41,10 @@ player	equ $a000
 ;variables
 vbi_ptr	equ $a0
 dli_ptr	equ $a2
+w1	equ $a4 ;2bytes
 ntsc	equ $a7 ;0=pal,1=ntsc
 ntsctimer	equ $a8 ;6th frame counter
-level	equ $a9;
+level	equ $a9
 
 
 	org code
@@ -54,7 +55,7 @@ level	equ $a9;
 	mva #$34 $2c6
 	mva #$06 $2c8
 	
-	pause 50
+	pause 5
 	
 	mva #$ff portb ;turn on osrom a load next block
 	rts
@@ -104,7 +105,7 @@ start	jsr titlescreen.main
 	sta pmg.draw_blob.jumpphase
 	sta pmg.draw_blob.jumptype
 	sta pmg.draw_blob.jumpnext
-	mva #122 pmg.draw_blob.ypos
+	mva #122+40 pmg.draw_blob.ypos
 	
 gstart	pmg.init
 	init_level
@@ -178,11 +179,11 @@ rip	mva #32 repeat
 	sta pmg.draw_blob.jumpphase
 	sta pmg.draw_blob.jumptype
 	sta pmg.draw_blob.jumpnext
-	mva #122 pmg.draw_blob.ypos
+	mva #122+40 pmg.draw_blob.ypos
 	mva #1 rmt.stop
 			
 	lda #0
-.rept	10,#+1
+.rept	16,#+1
 	sta vram+40*:1+36
 	sta vram+40*:1+37
 .endr
@@ -506,12 +507,12 @@ lastphase	dta 9
 
 coltops1
 .rept	5,#
-	dta <[vram+(9-:1*2)*40+10]
+	dta <[vram+(13-:1*2)*40+10]
 .endr
 
 coltops2
 .rept	5,#
-	dta >[vram+(9-:1*2)*40+10]
+	dta >[vram+(13-:1*2)*40+10]
 .endr
 ;coltops2	dta >[vram+9*40+10], >[vram+7*40+10], >[vram+5*40+10]
 
@@ -543,8 +544,8 @@ gamedli	rti
 	.align $100
 
 dl	dta $70,$70,$70,$44,a(txttop)
-	dta $44+$10,a(vram+40)
-:14	dta $14 ;$14,04
+	dta $44+$10,a(vram)
+:16	dta $14 ;$14,04
 	dta $44,a(txtbottom)
 :7	dta 4
 	dta $41,a(dl)
@@ -638,6 +639,48 @@ x1	draw_column
 */	
 	
 .proc	draw_column
+	mva #>columndta w1+1
+	ldx ldindex
+	lda leveldata,x
+ptr3	equ *-2
+	a_in #'a' #'f' norm
+	
+	;empty column
+	mwa #columndta+16*15 w1
+	
+norm	sub #'a'
+	;sta tmp
+:5	asl @
+	add #<columndta
+	bcc x1
+	inc w1+1	
+x1	sta w1
+	jmp x4
+	
+x4	;actual drawing routine
+	ldy #0
+.rept	16,#	
+	lda (w1),y
+	sta vram+36+40*:1
+	iny
+.endr
+.rept	16,#	
+	lda (w1),y
+	sta vram+36+40*:1+1
+	iny
+.endr	
+	rts
+	
+ldindex	dta 0	
+	.align $100
+	; column data - bbb2.atrmap column export 0,0 -> 3,0
+columndta	ins 'bbb2.atrmap.dat' ;data of columns
+
+.endp
+	
+;old routine
+/*
+.proc	draw_column_ex
 	mva #>columndta ptr1+1
 
 	ldx ldindex
@@ -688,8 +731,8 @@ tmp	dta 0
 	.align $100
 columndta	ins 'bbb.vf2',$17c	;data of columns
 
-
 .endp
+*/
 	
 .proc	scroll_left_soft
 	lda hsc
@@ -711,7 +754,7 @@ hsc	dta 0
 
 	ldx #1
 x1
-.rept	10,#	
+.rept	16,#	
 	mva vram+40*:1,x vram+40*:1-1,x
 .endr
 	inx
