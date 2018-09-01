@@ -35,7 +35,7 @@ mypmbase	equ $0c00
 vram	equ $1000
 vram2	equ $1400
 code	equ $2000
-msx	equ $8000
+msx	equ $9000
 player	equ $a000
 
 ;variables
@@ -533,6 +533,7 @@ gamevbi	phr
 	mva #01 prior
 	mva #>logofnt chbase
 	rmt.play
+	mwa #gamedli dli_ptr
 	/*lda 20
 	and #$03
 	bne x0
@@ -544,14 +545,25 @@ x0	plr
 gamedli	pha
 	sta wsync
 	mva #>gamefnt chbase
+	mwa #gamedli2 dli_ptr
 	pla
+	rti
+	
+gamedli2	phr
+	rmt.play
+	mva #$14 colbk
+	plr
 	rti
 
 	.align $100
 
 dl	dta $70,$70,$42,a(txttop),$82
 	dta $44+$10,a(vram)
-:16	dta $14 ;$14,04
+;:16	dta $14 ;$14,04
+:9	dta $14
+	dta $94
+:6	dta $14
+
 	dta $44,a(txtbottom)
 :7	dta 4
 	dta $41,a(dl)
@@ -937,7 +949,8 @@ lvl3	dta c"     aaaaaaaaaaaababababaAaaaabaaaaabaaaaababaaa"
 
 	org msx
 	opt h-
-	ins "msx/chip3_stripped.rmt"
+	;ins "msx/chip3_stripped.rmt"
+	ins "msx/bbb2x_stripped.rmt"
 	opt h+
 	
 .local	rmt
