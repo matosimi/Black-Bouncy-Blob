@@ -42,9 +42,11 @@ player	equ $a000
 vbi_ptr	equ $a0
 dli_ptr	equ $a2
 w1	equ $a4 ;2bytes
+ynormal	equ $a6 ;y position (no matter whether player is jumping)
 ntsc	equ $a7 ;0=pal,1=ntsc
 ntsctimer	equ $a8 ;6th frame counter
 level	equ $a9
+ypos	equ $aa ;y position incl.jump 
 
 
 	org code
@@ -105,7 +107,7 @@ start	jsr titlescreen.main
 	sta pmg.draw_blob.jumpphase
 	sta pmg.draw_blob.jumptype
 	sta pmg.draw_blob.jumpnext
-	mva #122+40 pmg.draw_blob.ypos
+	mva #122+40 ynormal
 	
 gstart	pmg.init
 	init_level
@@ -179,7 +181,7 @@ rip	mva #32 repeat
 	sta pmg.draw_blob.jumpphase
 	sta pmg.draw_blob.jumptype
 	sta pmg.draw_blob.jumpnext
-	mva #122+40 pmg.draw_blob.ypos
+	mva #122+40 ynormal
 	mva #1 rmt.stop
 			
 	lda #0
@@ -551,7 +553,7 @@ gamedli	pha
 	
 gamedli2	phr
 	rmt.play
-	mva #$14 colbk
+	;mva #$14 colbk
 	plr
 	rti
 
@@ -661,21 +663,56 @@ x1	draw_column
 	ldx ldindex
 	lda leveldata,x
 ptr3	equ *-2
-	a_in #'a' #'f' norm
-	
+	a_in #'a' #'e' norm
+	a_in #'A' #'E' red
+	a_in #'I' #'M' red2
+	a_in #'S' #'V' grow
+	a_in #'W' #'Y' grow2
+	a_in #'(' #')' move
+	cmp #'z'
+	beq finish
 	;empty column
-	mwa #columndta+16*50 w1
+	mwa #columndta+16*62 w1
 	jmp x4
 	
 norm	sub #'a'
-	;sta tmp
+x2
 :5	asl @
 	add #<columndta
 	bcc x1
 	inc w1+1	
 x1	sta w1
 	jmp x4
+
+red	sub #'A'
+	inc w1+1
+	jmp x2
+
+red2	sub #'I'
+	inc w1+1
+	inc w1+1
+	jmp x2
 	
+grow	sub #'S'
+	inc w1+1
+	inc w1+1
+	inc w1+1
+	jmp x2
+	
+grow2	sub #'W'
+	inc w1+1
+	inc w1+1
+	inc w1+1
+	inc w1+1
+	jmp x2
+
+move	sub #'('
+	add #5
+	jmp x2
+	
+finish	lda #7
+	jmp x2
+
 x4	;actual drawing routine
 	ldy #0
 .rept	16,#	
@@ -697,61 +734,6 @@ columndta	ins 'bbb2.atrmap.dat' ;data of columns
 
 .endp
 	
-;old routine
-/*
-.proc	draw_column_ex
-	mva #>columndta ptr1+1
-
-	ldx ldindex
-	lda leveldata,x
-ptr3	equ *-2
-	a_in #'a' #'f' norm
-	a_in #'A' #'F' red
-	lda #10 ;empty column
-	asl @
-	jmp x4
-
-norm	sub #'a'
-	sta tmp
-	lda #4
-	sub tmp
-	asl @
-	jmp x4
-
-red	sub #'A'
-	sta tmp
-	lda #9
-	sub tmp
-	asl @
-	jmp x4
-	
-	
-x4	add #<columndta
-	sta ptr1
-	;index of the gfx stored
-	
-	;actual drawing routine
-	ldy #9
-	mwa #vram+40+36 ptr2
-x2	ldx #1
-x1	lda columndta,x
-ptr1	equ *-2
-	sta vram,x
-ptr2	equ *-2
-	dex
-	bpl x1
-	add16 #32 ptr1
-	add16 #40 ptr2
-	dey
-	bne x2	
-	rts
-ldindex	dta 0
-tmp	dta 0
-	.align $100
-columndta	ins 'bbb.vf2',$17c	;data of columns
-
-.endp
-*/
 	
 .proc	scroll_left_soft
 	lda hsc
@@ -801,7 +783,7 @@ x1	sta mypmbase,x
 .endp
 
 .proc	draw_blob
-	lda ypos
+	lda ynormal
 	ldx jumpphase
 	ldy jumptype
 	cpy #C_JHIGH
@@ -833,17 +815,22 @@ x1	lda plrdata,x
 	lda jumpphase
 	cmp #8
 	bne x0
+	mva ypos ynormal	;update ynormal with result of jump
 	mva #0 jumpphase
 	mva jumpnext jumptype
 	mva #0 jumpnext
 	sta control.do_jump
 x0	rts
 
-normjump	dta -6,-3,-1,0,0,1,3,6
-bigjump	dta -8,-4,-4,-2,-1,0,1,2
-falljump	dta -2,-1,0,1,2,4,4,8
+normjump	;dta -6,-3,-1,0,0,1,3,6
+	dta -6,-9,-10,-10,-10,-9,-6,0
+	
+bigjump	;dta -8,-4,-4,-2,-1,0,1,2
+	dta -8,-12,-16,-18,-19,-19,-18,-16
+	
+falljump	;dta -2,-1,0,1,2,4,4,8
+	dta -2,-3,-3,-2,0,4,8,16
 jumpphase	dta 0
-ypos	dta 122
 jumptype	dta 0	;0=normal,1=long,2=high(big)
 jumpnext	dta 0
 .endp
@@ -923,7 +910,12 @@ gamefnt	ins "bbb.fnt"
 logofnt	ins "gfx\bbb_logo.fnt",0,25*8
 	.align $100	
 leveldata	
-lvl1	dta c"     aaaaaaaaaaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaa"
+lvl1	
+	dta c"     "
+:6	dta c"aaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaa"
+	dta c"     aaaaa()aaaIJKLMaaz"
+	
+	dta c"     aaaaaaaaaaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaa"
 	dta c"aaaaaaaaaaaaaaaaaaaabaaaaaaaaaabaaaaaaaaaaabaaaa"
 	dta c"aaaaabbbbbbbaaaaabbbbbbaaaaabbbbabbbbbaaaaaaaaaa"
 	dta c"aaaaaaaaaaabbbbbbbccccccdddddddcccccddddddcccccc"
