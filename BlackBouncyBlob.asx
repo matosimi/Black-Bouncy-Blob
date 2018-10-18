@@ -36,7 +36,7 @@ vram	equ $1000
 vram2	equ $1400
 code	equ $2000
 msx	equ $9000
-player	equ $a000
+player	equ $a100
 
 ;variables
 vbi_ptr	equ $a0
@@ -960,8 +960,8 @@ lvl3	dta c"     aaaaaaaaaaaababababaAaaaabaaaaabaaaaababaaa"
 
 	org msx
 	opt h-
-	;ins "msx/chip3_stripped.rmt"
-	ins "msx/bbb2x_stripped.rmt"
+	;ins "msx/bbb2x_stripped.rmt"
+	ins "msx/bbb2x-4b_stripped.rmt"
 	opt h+
 	
 .local	rmt
