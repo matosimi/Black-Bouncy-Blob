@@ -125,7 +125,7 @@ x20	clicker
 
 	rmt.init
 	pause 2
-		
+	
 x1	lda pmg.draw_blob.jumptype
 	beq x3
 	cmp #C_JLONG
@@ -144,6 +144,8 @@ x11	control
 	lda 20
 	cmp 21
 	bne x11
+	
+	flicker_grow_drop
 	
 	lda death
 	jeq x1
@@ -241,6 +243,7 @@ x1	clicker
 do_jump	dta 0
 .endp
 	
+
 .proc	update_whats_under
 	lda draw_column.ldindex
 	
@@ -248,6 +251,15 @@ do_jump	dta 0
 	beq x0	;already updated
 	
 	sta index
+	
+	; grow/drop detection
+	sub #11
+	tax
+	lda leveldata,x
+	a_in #'s' #'w' x20	
+	
+	; continue
+x11	lda index
 	sub #13
 	tax
 	
@@ -274,6 +286,11 @@ x3	sub #'A'
 	sta height,y
 	jmp x10
 
+x20 	sub #'s'
+	;todo:handle type
+	mva #1 flicker_grow_drop.enabled
+	jmp x11
+	
 index	dta 0
 .endp
 
@@ -282,7 +299,7 @@ underold	dta 0
 height	dta 0,0,0 ;what height is this column
 heightold	dta 0
 death	dta 0
-	
+
 .proc	check_colision
 
 	update_whats_under
@@ -649,33 +666,6 @@ x4	mva #7 phase
 phase	dta 7
 .endp
 
-/*
-;draw level
-.proc	draw_level
-
-x1	draw_column
-
-	;pmg.draw_blob
-
-.rept	4
-	scroll_left
-	scroll_left_soft
-	pmg.draw_blob
-	pause 2
-.endr
-	inc draw_column.ldindex
-	;pmg.draw_blob
-
-.rept	4
-	scroll_left
-	scroll_left_soft
-	pmg.draw_blob
-	pause 2
-.endr
-	jmp x1
-	rts
-.endp
-*/	
 	
 .proc	draw_column
 	mva #>columndta w1+1
@@ -685,8 +675,10 @@ ptr3	equ *-2
 	a_in #'a' #'e' norm
 	a_in #'A' #'E' red
 	a_in #'I' #'M' red2
-	a_in #'S' #'V' grow
-	a_in #'W' #'Y' grow2
+	a_in #'s' #'v' grow
+	a_in #'w' #'y' grow2
+	a_in #'S' #'V' drop
+	a_in #'W' #'Y' drop2
 	a_in #'(' #')' move
 	cmp #'z'
 	beq finish
@@ -712,13 +704,26 @@ red2	sub #'I'
 	inc w1+1
 	jmp x2
 	
-grow	sub #'S'
+grow	sub #'s'
+	;inc w1+1 ;only for visuals
+	;inc w1+1
+	;inc w1+1
+	jmp x2
+	
+grow2	sub #'w'
+	inc w1+1
 	inc w1+1
 	inc w1+1
 	inc w1+1
 	jmp x2
 	
-grow2	sub #'W'
+drop	sub #'S'
+	inc w1+1
+	inc w1+1
+	inc w1+1
+	jmp x2
+	
+drop2	sub #'W'
 	inc w1+1
 	inc w1+1
 	inc w1+1
@@ -752,7 +757,49 @@ ldindex	dta 0
 columndta	ins 'bbb2.atrmap.dat' ;data of columns
 
 .endp
+
+
+;flicker grow column or drop column
+.proc	flicker_grow_drop
 	
+	lda enabled
+	jeq x0
+	
+	mva #>draw_column.columndta w1+1
+	lda frame
+	jeq x01	;skip frame 0
+	and #$01
+:5	asl @
+	add #<draw_column.columndta
+	bcc x1
+	inc w1+1	
+x1	sta w1
+	
+	;drawing	
+	ldy #0
+.rept	16,#	
+	lda (w1),y
+	sta vram+14+40*:1
+	iny
+.endr
+.rept	16,#	
+	lda (w1),y
+	sta vram+14+40*:1+1
+	iny
+.endr	
+x01	inc frame
+	lda frame
+	cmp #4
+	bne x0
+	
+	mva #0 frame
+	sta enabled
+
+x0	rts
+
+frame	dta 0
+enabled	dta 0
+.endp
 	
 .proc	scroll_left_soft
 	lda hsc
@@ -992,7 +1039,7 @@ floatfnt	ins "floating_platform.fnt",0,36*8
 	.align $100	
 leveldata	
 lvl1	
-	dta c"     aaa()"
+	dta c"     aaaaaaaaaassbbbb()aaaaa"
 :255	dta c"a"
 :6	dta c"aaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaa"
 	dta c"     aaaaa()aaaIJKLMaaz"
