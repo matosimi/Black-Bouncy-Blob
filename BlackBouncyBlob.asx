@@ -109,6 +109,7 @@ start	jsr titlescreen.main
 	sta pmg.draw_blob.jumptype
 	sta pmg.draw_blob.jumpnext
 	mva #122+40 ynormal
+	init_floater 	;initialize floating platform
 	
 gstart	pmg.init
 	init_level
@@ -546,6 +547,8 @@ gamevbi	phr
 	mva #>logofnt chbase
 	rmt.play
 	mwa #gamedli dli_ptr
+	move_floater
+	redraw_floater
 	/*lda 20
 	and #$03
 	bne x0
@@ -911,7 +914,67 @@ sys_ntsc	mva #1 ntsc
 	rts
 .endp
 
+;initialize floating platform to starting position
+.proc	init_floater
+	mva #1 redraw_floater.flag
+	mva #-1 move_floater.anim
+	redraw_floater
+	rts
+.endp
 
+;move floating platform (its index)
+.proc	move_floater
+	inc anim
+	ldx anim
+	cpx #128
+	beq x1
+x2	lda sequence,x
+	add:sta redraw_floater.index
+	rts
+x1	mvx #0 anim
+	jmp x2
+anim	dta -1
+
+sequence
+:48	dta 0
+:8	dta 0,1
+:48	dta 0
+:8	dta 0,-1
+
+/*
+:32	dta 0
+:8	dta 0,0,0,1
+:32	dta 0
+:8	dta 0,0,0,-1
+*/
+
+.endp
+
+;redraw (gfx) floating platform
+.proc	redraw_floater
+	lda flag
+	beq x0 ;no flag => no redraw
+	lda index
+	asl @
+	tax
+	mva addrs,x ptr1
+	mva addrs+1,x ptr1+1
+	
+	ldx #31
+x1	lda $ffff,x
+ptr1	equ *-2
+	sta gamefnt+$7a*8,x
+	dex
+	bpl x1
+
+x0	rts
+flag	dta 0
+index	dta 0 ;0->8 (9 positions)
+addrs	
+.rept	9,#
+	dta a(floatfnt+:1*4*8)
+.endr
+.endp
 
 NMI	bit nmist
 	bpl nmi_vbi	;vbi
@@ -924,10 +987,12 @@ nmi_vbi	jmp (vbi_ptr)
 	.align $400
 gamefnt	ins "bbb.fnt"
 logofnt	ins "gfx\bbb_logo.fnt",0,25*8
+floatfnt	ins "floating_platform.fnt",0,36*8
+
 	.align $100	
 leveldata	
 lvl1	
-	dta c"     "
+	dta c"     aaa()"
 :255	dta c"a"
 :6	dta c"aaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaa"
 	dta c"     aaaaa()aaaIJKLMaaz"
