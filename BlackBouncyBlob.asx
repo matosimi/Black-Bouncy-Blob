@@ -1,9 +1,8 @@
-;BlackBumpyBlob - 21.07.2018
+;BlackBouncyBlob - 21.07.2018
 ;MatoSimi
 
 ;ABBUC SW contest 2018
 ;E-Mail:	 matosimi@gmail.com
-;submission password: MAIIDuoI 
 
 hposp0	equ $d000
 hposm0	equ $d004
@@ -248,7 +247,7 @@ do_jump	dta 0
 	lda draw_column.ldindex
 	
 	cmp index
-	beq x0	;already updated
+	jeq x0	;already updated
 	
 	sta index
 	
@@ -256,7 +255,10 @@ do_jump	dta 0
 	sub #11
 	tax
 	lda leveldata,x
-	a_in #'s' #'w' x20	
+	a_in #'s' #'w' x20 ;grow1
+	a_in #'S' #'W' x21 ;drop1
+	a_in #'w' #'z' x22 ;grow2
+	a_in #'W' #'Z' x23 ;drop2	
 	
 	; continue
 x11	lda index
@@ -287,11 +289,40 @@ x3	sub #'A'
 	jmp x10
 
 x20 	sub #'s'
-	;todo:handle type
+	tax
+	lda colindex,x
+	sta flicker_grow_drop.typelo
+	mva #3 flicker_grow_drop.typehi
+	mva #1 flicker_grow_drop.enabled
+	jmp x11
+	
+x21 	sub #'S'-4
+	tax
+	lda colindex,x
+	sta flicker_grow_drop.typelo
+	mva #3 flicker_grow_drop.typehi
+	mva #1 flicker_grow_drop.enabled
+	jmp x11
+	
+x22 	sub #'w'-5
+	tax
+	lda colindex,x
+	sta flicker_grow_drop.typelo
+	mva #1 flicker_grow_drop.typehi
+	mva #1 flicker_grow_drop.enabled
+	jmp x11
+	
+x23 	sub #'W'-5
+	tax
+	lda colindex,x
+	sta flicker_grow_drop.typelo
+	mva #2 flicker_grow_drop.typehi
 	mva #1 flicker_grow_drop.enabled
 	jmp x11
 	
 index	dta 0
+colindex	dta 0,32,64,96,128,160,196,224
+
 .endp
 
 under	dta 0,0,0	;what kind is this column
@@ -711,23 +742,23 @@ grow	sub #'s'
 	jmp x2
 	
 grow2	sub #'w'
-	inc w1+1
-	inc w1+1
-	inc w1+1
-	inc w1+1
+	;inc w1+1
+	;inc w1+1
+	;inc w1+1
+	;inc w1+1
 	jmp x2
 	
-drop	sub #'S'
-	inc w1+1
-	inc w1+1
-	inc w1+1
+drop	sub #'S'-1
+	;inc w1+1
+	;inc w1+1
+	;inc w1+1
 	jmp x2
 	
-drop2	sub #'W'
-	inc w1+1
-	inc w1+1
-	inc w1+1
-	inc w1+1
+drop2	sub #'W'-2
+	;inc w1+1
+	;inc w1+1
+	;inc w1+1
+	;inc w1+1
 	jmp x2
 
 move	sub #'('
@@ -761,7 +792,35 @@ columndta	ins 'bbb2.atrmap.dat' ;data of columns
 
 ;flicker grow column or drop column
 .proc	flicker_grow_drop
+
+	lda enabled
+	jeq x0
 	
+	lda #>draw_column.columndta
+	add typehi
+	sta w1+1
+	
+	lda #<draw_column.columndta
+	add typelo
+	sta w1
+		
+	;drawing	
+	ldy #0
+.rept	16,#	
+	lda (w1),y
+	sta vram+15+40*:1
+	iny
+.endr
+.rept	16,#	
+	lda (w1),y
+	sta vram+15+40*:1+1
+	iny
+.endr	
+	mva #0 enabled
+x0	rts
+
+
+/*	
 	lda enabled
 	jeq x0
 	
@@ -797,7 +856,9 @@ x01	inc frame
 
 x0	rts
 
-frame	dta 0
+frame	dta 0 */
+typelo	dta 0
+typehi	dta 0
 enabled	dta 0
 .endp
 	
@@ -1039,7 +1100,7 @@ floatfnt	ins "floating_platform.fnt",0,36*8
 	.align $100	
 leveldata	
 lvl1	
-	dta c"     aaaaaaaaaassbbbb()aaaaa"
+	dta c"     aaaaaaaaaasSbbbb()aaaaa"
 :255	dta c"a"
 :6	dta c"aaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaa"
 	dta c"     aaaaa()aaaIJKLMaaz"

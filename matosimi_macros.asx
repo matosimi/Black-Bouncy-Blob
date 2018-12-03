@@ -98,7 +98,7 @@ _______x1
 
 .macro	a_lt ' '
 	cmp :1
-	bcc :2
+	jcc :2
 .endm
 
 .macro	a_lt2 ' '
@@ -108,7 +108,7 @@ _______x1
 
 .macro	a_ge ' '
 	cmp :1
-	bcs :2
+	jcs :2
 .endm
 
 .macro	a_ge2 ' '
