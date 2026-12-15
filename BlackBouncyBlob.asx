@@ -47,8 +47,8 @@ ntsctimer	equ $a8 ;6th frame counter
 level	equ $a9
 ypos	equ $aa ;y position incl.jump 
 dbgcount	equ $ab ;debug clicker counter
-levelptr	equ $ac ;current level column pointer
-levelend	equ $ae ;end of current level data
+;levelptr	equ $ac ;current level column pointer
+;levelend	equ $ae ;end of current level data
 prefill_columns	equ 18
 player_lag	equ 13
 platform_lag	equ 11
@@ -56,7 +56,7 @@ entry_col	equ 36
 
 
 .ifndef debug_hidetitle
-debug_hidetitle = 0
+debug_hidetitle = 1
 .endif
 debug_slowmo = 1 ;0 ;set to 1 for normal speed; timing windows scale with it
 
@@ -325,17 +325,17 @@ jump_indicator	dta 0
 	
 
 .proc	update_whats_under
-	lda levelptr
+	lda draw_column.levelptr
 	cmp index
 	bne x1
-	lda levelptr+1
+	lda draw_column.levelptr+1
 	cmp index+1
 	jeq x0	;already updated
 
-x1	mwa levelptr index
+x1	mwa draw_column.levelptr index
 	
 	; grow/drop detection
-	mwa levelptr w1
+	mwa draw_column.levelptr w1
 	sub16 #platform_lag w1
 	ldy #0
 	lda (w1),y
@@ -345,7 +345,7 @@ x1	mwa levelptr index
 	a_in #'W' #'Y' x23 ;drop2
 	
 	; continue
-x12	mwa levelptr w1
+x12	mwa draw_column.levelptr w1
 	sub16 #player_lag w1
 	
 	mva under underold ;keep 1 old height and under
@@ -753,23 +753,14 @@ txtprogress_bottom
 	dta 34,35,34,35,34,35,74,75
 	:12 dta 76
 :5	dta d'                                '
-;	dta d'  CREATED BY MATOSIMI AND JOSE  '
-;	dta d'--------------------------------'
-;	dta d'  ABBUC SOFTWARE CONTEST 2018   '
-	;dta d'                                '
-	;dta d'   HTTP://MATOSIMI.ATARI.ORG    '
+
 ;init level
 .proc	init_level
-	ldx level
-	mva level_start_lo,x levelptr
-	mva level_start_hi,x levelptr+1
-	mva level_end_lo,x levelend
-	mva level_end_hi,x levelend+1
-	mva level_length_lo,x progress_length
-	mva level_length_hi,x progress_length+1
-	mva #0 progress_fraction
-	sta progress_fraction+1
-	sta progress_percent
+	lda level
+	asl @
+	tax
+	mwa leveldata.pointers,x draw_column.levelptr
+	progress_reset
 	update_progress_display
 	mva #0 death
 	mva #$ff update_whats_under.index
@@ -823,9 +814,31 @@ phase	dta 7
 ; Screen X of levelptr's left tile. Each logical column is two VRAM bytes.
 level_screen_col	dta entry_col
 .proc	advance_column
-	inw levelptr
+	inw draw_column.levelptr
 	inc level_screen_col
 	inc level_screen_col
+	rts
+.endp
+
+.proc	progress_reset
+	mva #0 progress_fraction
+	sta progress_fraction+1
+	sta progress_percent
+	sta progress_length+1
+	
+	mwa draw_column.levelptr w1
+	ldy #0
+@	lda (w1),y
+	cmp #$1e	;end of the level
+	beq endfound
+	iny
+	bne @-
+	;increase page length
+	inc progress_length+1
+	inc w1+1
+	jmp @-
+
+endfound	sty progress_length
 	rts
 .endp
 
@@ -940,29 +953,29 @@ progress_top_right	dta 33,37,41,45,49,53,57,61,65,69,73
 progress_bottom_left	dta 34,38,42,46,50,54,58,62,66,70,74
 progress_bottom_right	dta 35,39,43,47,51,55,59,63,67,71,75
 start_offset	equ prefill_columns-player_lag
-level_length_lo	dta <[lvl1_finish-lvl1-start_offset],<[lvl2_finish-lvl2-start_offset],<[lvl3_finish-lvl3-start_offset]
-level_length_hi	dta >[lvl1_finish-lvl1-start_offset],>[lvl2_finish-lvl2-start_offset],>[lvl3_finish-lvl3-start_offset]
 ; Mode 2 HUD ink uses PF1 luminance against PF2, so keep them distinct.
 level_color1	dta $ce,$de,$ae
 level_color2	dta $74,$94,$54
 level_background	dta $02,$04,$06
 
+mul24_lo
+:8*16	dta l(24*:1)
+mul24_hi
+:8*16	dta h(24*:1)
 	
 .proc	draw_column
-	mva #>columndta w1+1
-	ldy #0
-	lda levelptr+1
-	cmp levelend+1
-	bcc draw_data
-	bne emptycolumn
-	lda levelptr
-	cmp levelend
-	bcc draw_data
-	
-emptycolumn	mwa #columndta+16*62 w1
-	jmp x4
-
-draw_data	lda (levelptr),y
+	ldx levelptr:$ffff
+	lda >columndta
+	add mul24_hi,x
+	sta w1+1
+	lda <columndta
+	add mul24_lo,x
+	sta w1
+	lda w1+1
+	adc #0
+	sta w1+1
+	;w1 contains column data to draw
+/*	
 	a_in #'a' #'e' norm
 	a_in #'A' #'E' red
 	a_in #'I' #'M' red2
@@ -1027,25 +1040,27 @@ move	sub #'('
 	
 finish	lda #7
 	jmp x2
-
+*/
 x4	ldx level_screen_col
 	jmp draw_tiles
 	
 	.align $100
 	; column data - bbb2.atrmap column export 0,0 -> 3,0
-columndta	ins 'bbb2.atrmap.dat' ;data of columns
+;columndta	ins 'bbb2.atrmap.dat' ;data of columns
+
+columndta	ins "levels\bbb_columns.dat"
 
 .endp
 
 
 .proc	draw_tiles
 	ldy #0
-.rept	16,#	
+.rept	12,#	
 	lda (w1),y
 	sta vram+40*:1,x
 	iny
 .endr
-.rept	16,#	
+.rept	12,#	
 	lda (w1),y
 	sta vram+40*:1+1,x
 	iny
@@ -1085,10 +1100,10 @@ hsc	dta 0
 	mva vram+360+1+# vram+360+#
 	mva vram+400+1+# vram+400+#
 	mva vram+440+1+# vram+440+#
-	mva vram+480+1+# vram+480+#
-	mva vram+520+1+# vram+520+#
-	mva vram+560+1+# vram+560+#
-	mva vram+600+1+# vram+600+#
+	;mva vram+480+1+# vram+480+#
+	;mva vram+520+1+# vram+520+#
+	;mva vram+560+1+# vram+560+#
+	;mva vram+600+1+# vram+600+#
 .endr
 	mva #0 enable
 	dec level_screen_col
@@ -1361,15 +1376,22 @@ logofnt	ins "gfx\bbb_logo.fnt",0,25*8
 	.ds 1024-32*8-44*8-8
 floatfnt	ins "floating_platform.fnt",0,36*8
 
-	.align $100	
-leveldata	
-lvl1	
+.local leveldata
+	icl "levels\levels.asm"
+	
+pointers	
+.rept 9,#+1
+	dta a(lev0:1)
+.endr
+:10	dta a(lev1:1)
+:9	dta a(lev2:1)
+;lvl1	
 /*	dta c"     aaaaaaaaaasSbbbb()aaaaa"
 :255	dta c"a"
 :6	dta c"aaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaa"
 	dta c"     aaaaa()aaaIJKLMaaz"
 	*/
-	dta c"     aaaaaaaaaaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaa"
+/*	dta c"     aaaaaaaaaaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaa"
 	dta c"aaaaaaaaaaaaaaaaaaaabaaaaaaaaaabaaaaaaaaaaabaaaa"
 	dta c"aaaaabbbbbbbaaaaabbbbbbaaaaabbbbabbbbbaaaaaaaaaa"
 	dta c"aaaaaaaaaaabbbbbbbccccccdddddddcccccddddddcccccc"
@@ -1399,7 +1421,8 @@ level_start_hi	dta >lvl1,>lvl2,>lvl3
 level_end_lo	dta <lvl1_end,<lvl2_end,<lvl3_end
 level_end_hi	dta >lvl1_end,>lvl2_end,>lvl3_end
 
-	
+	*/
+.endl
 	
 .local	titlescreen
 	.align $1000
