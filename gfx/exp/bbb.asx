@@ -28,10 +28,21 @@ ant	dta $70
 	dta $04,$04,$04,$04,$84,$04,$04,$04,$04,$84,$04,$04,$04
 	dta $41,a(ant)
 
-scr	ins "bbb.scr"
+; Center PRESS FIRE in the empty twelfth row of the G2F export.
+prompt_offset	= 11*WIDTH+15
+scr	ins "bbb.scr",0,prompt_offset
+	dta 121,122,123,124,124,0,125,126,122,123
+	ins "bbb.scr",prompt_offset+10
 
 	.ALIGN $0400
-fnt	ins "bbb.fnt"
+fnt	ins "bbb.fnt",0,$400+121*8
+	dta 0,$fc,$cc,$fc,$c0,$c0,0,0	; P
+	dta 0,$fc,$cc,$fc,$f0,$cc,0,0	; R
+	dta 0,$fc,$c0,$fc,$c0,$fc,0,0	; E
+	dta 0,$fc,$c0,$fc,$0c,$fc,0,0	; S
+	dta 0,$fc,$c0,$fc,$c0,$c0,0,0	; F
+	dta 0,$fc,$30,$30,$30,$fc,0,0	; I
+	ins "bbb.fnt",$400+127*8
 
 	ift USESPRITES
 	.ALIGN $0800
@@ -92,9 +103,9 @@ null	jmp DLI.dli1		;CPU is busy here, so no more routines allowed
 stop
 	.ifdef FADE_CHARS\ lda #0\ jsr fade_chars\ eif
 
-	mva #$00 pmcntl		;PMG disabled
-	tax
-	sta:rne hposp0,x+
+	mva #$00 nmien		;do not let a title DLI undo the handoff
+	sta dmactl
+	sta pmcntl
 
 	;mva #$ff portb		;ROM switch on
 	;mva #$40 nmien		;only NMI interrupts, DLI disabled
@@ -147,7 +158,7 @@ dli8
 	sta regA
 
 	sta wsync		;line=112
-c5	lda #$00
+c5	lda #$e6
 	sta wsync		;line=113
 	sta color0
 	DLINEW dli3 1 0 0
@@ -172,7 +183,7 @@ dli5
 	sta wsync		;line=216
 	sta chbase
 	sta wsync		;line=217
-c6	lda #$02
+c6	lda #$26
 	sta wsync		;line=218
 	sta color0
 
@@ -213,19 +224,19 @@ VBL
 
 	lda >fnt+$400*$00
 	sta chbase
-c0	lda #$06
+c0	lda #$82
 	sta colbak
 	lda #$02
 	sta chrctl
 	lda #$04
 	sta gtictl
-c1	lda #$02
+c1	lda #$d4
 	sta color0
-c2	lda #$04
+c2	lda #$38
 	sta color1
-c3	lda #$0E
+c3	lda #$ce
 	sta color2
-c4	lda #$0A
+c4	lda #$4a
 	sta color3
 x0	lda #$00
 	sta hposp0

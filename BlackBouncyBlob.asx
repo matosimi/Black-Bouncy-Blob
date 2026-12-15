@@ -47,7 +47,18 @@ ntsctimer	equ $a8 ;6th frame counter
 level	equ $a9
 ypos	equ $aa ;y position incl.jump 
 dbgcount	equ $ab ;debug clicker counter
+levelptr	equ $ac ;current level column pointer
+levelend	equ $ae ;end of current level data
+prefill_columns	equ 18
+player_lag	equ 13
+platform_lag	equ 11
+entry_col	equ 36
 
+
+.ifndef debug_hidetitle
+debug_hidetitle = 0
+.endif
+debug_slowmo = 1 ;0 ;set to 1 for normal speed; timing windows scale with it
 
 	org code
 .local	init
@@ -90,16 +101,22 @@ regY	.ds 1
 	detect_video_system
 
 
-C_PAUSE	equ 2 ;2 ;20
+C_PAUSE	equ 2*debug_slowmo
 C_JNORM	equ 0
 C_JLONG	equ 1
 C_JHIGH	equ 2
 C_JDOWN	equ 3
 C_JLONGD	equ 4	;long and down at the same time
+C_INPUT_BUFFER	equ 4*debug_slowmo ;VBI ticks, including the arming frame
+C_LATE_GRACE	equ 4*debug_slowmo ;VBI ticks from contact, eligible only in phase 0
+C_FIRE_INDICATOR	equ 20 ;visible VBI frames
 
 .local	game
 	mva #0 level
-start	jsr titlescreen.main
+start	
+	ift debug_hidetitle == 0
+	jsr titlescreen.main
+	eif
 	init_ingamescreen
 	
 	mva #0 scroll_left_soft.hsc
@@ -111,6 +128,13 @@ start	jsr titlescreen.main
 	init_floater 	;initialize floating platform
 	
 gstart	pmg.init
+	mva #255 control.do_jump ;wait for release before accepting a new start
+	mva #0 control.fire_buffer
+	sta control.jump_grace
+	sta control.fire_indicator
+	sta control.jump_indicator
+	mva #' ' txtbottom+15
+	sta txtbottom+22
 	init_level
 	
 	ldx 20
@@ -119,10 +143,17 @@ x20	clicker
 	cpx 20
 	beq start ;jump to title screen after 5 seconds
 	lda control.do_jump
-	beq x20
+	cmp #1
+	bne x20
 	mva #255 control.do_jump ;255=wait for clicker release
 
 	rmt.init
+	mva #0 control.fire_buffer
+	sta control.jump_grace
+	sta control.fire_indicator
+	sta control.jump_indicator
+	mva #' ' txtbottom+15
+	sta txtbottom+22
 	pause 2
 	
 x1	lda pmg.draw_blob.jumptype
@@ -144,10 +175,12 @@ x11	control
 	cmp 21
 	bne x11
 	
-	flicker_grow_drop
-	
 	lda death
 	jeq x1
+	cmp #2
+	beq x_game_over
+	death_animation
+x_game_over
 	jmp rip
 	
 x2	move_level	;long jump (double speed)
@@ -175,6 +208,10 @@ x13	check_colision
 	
 	lda death
 	jeq x1
+	cmp #2
+	beq x_long_game_over
+	death_animation
+x_long_game_over
 	jmp rip
 
 
@@ -207,6 +244,40 @@ repeat	dta 0
 
 .endl
 	
+.proc	death_animation
+	mva #1 sizep0
+	sta sizep0+1
+	mva #84 hposp0
+	sta hposp0+1
+
+	; Double the 14 ink rows around the current center, keeping both PMs aligned.
+	lda ypos
+	sub #36
+	tay
+	ldx #16
+@	lda pmg.plrdata2,x
+	sta mypmbase,y
+	sta mypmbase+1,y
+	lda pmg.plrdata,x
+	sta mypmbase+$100,y
+	sta mypmbase+$101,y
+	iny
+	iny
+	inx
+	cpx #30
+	bne @-
+
+	pause 20
+	mva #3 sizep0
+	sta sizep0+1
+	mva #76 hposp0
+	sta hposp0+1
+	pause 20
+	mva #0 hposp0
+	sta hposp0+1
+	rts
+.endp
+
 .proc	clicker
 	lda trig0
 	beq x10
@@ -215,15 +286,14 @@ repeat	dta 0
 	beq x10
 	and #$04
 	beq x10
-	
-	lda control.do_jump
-	cmp #255
-	bne x0
 	mva #0 control.do_jump ;reset clicker
 	rts	
 x10	lda control.do_jump
 	bne x0
 	mva #1 control.do_jump
+	mva #C_INPUT_BUFFER control.fire_buffer
+	mva #'!' txtbottom+15
+	mva #C_FIRE_INDICATOR control.fire_indicator
 	inc dbgcount
 x0	rts
 	
@@ -231,54 +301,65 @@ x0	rts
 	
 	
 .proc	control
-		
+
+	clicker
 	lda pmg.draw_blob.jumpphase
-	;a_ge #4 x1
-	jmp x1
-	;mva #$04 colbk	
+	bne x0
+	lda jump_grace
+	beq x0
+	lda fire_buffer
+	beq x0
+	mva #'!' txtbottom+22
+	mva #C_FIRE_INDICATOR jump_indicator
+	choose_jump
+	sta pmg.draw_blob.jumptype
+	mva #0 fire_buffer
+	sta jump_grace
 x0	rts
-x1	clicker
-	rts
 do_jump	dta 0
+fire_buffer	dta 0
+jump_grace	dta 0
+fire_indicator	dta 0
+jump_indicator	dta 0
 .endp
 	
 
 .proc	update_whats_under
-	lda draw_column.ldindex
-	
+	lda levelptr
 	cmp index
+	bne x1
+	lda levelptr+1
+	cmp index+1
 	jeq x0	;already updated
-	
-	sta index
+
+x1	mwa levelptr index
 	
 	; grow/drop detection
-	sub #11
-	tax
-	lda leveldata,x
-	a_in #'s' #'w' x20 ;grow1
-	a_in #'S' #'W' x21 ;drop1
-	a_in #'w' #'z' x22 ;grow2
-	a_in #'W' #'Z' x23 ;drop2	
+	mwa levelptr w1
+	sub16 #platform_lag w1
+	ldy #0
+	lda (w1),y
+	a_in #'s' #'v' x20 ;grow1
+	a_in #'S' #'V' x21 ;drop1
+	a_in #'w' #'y' x22 ;grow2
+	a_in #'W' #'Y' x23 ;drop2
 	
 	; continue
-x11	lda index
-	sub #13
-	tax
+x12	mwa levelptr w1
+	sub16 #player_lag w1
 	
 	mva under underold ;keep 1 old height and under
 	mva height heightold
 	
 	ldy #0
-x1	lda leveldata,x 
-ptr1	equ *-2
+x13	lda (w1),y
 	sta under,y
 	a_in #'a' #'f' x2
 	a_in #'A' #'F' x3
-x10	inx
-	iny
+x10	iny
 	cpy #3
-	bne x1
-x0	rts
+	bne x13
+	rts
 
 x2	sub #'a'
 	sta height,y
@@ -287,41 +368,33 @@ x2	sub #'a'
 x3	sub #'A'
 	sta height,y
 	jmp x10
-
-x20 	sub #'s'
-	tax
-	lda colindex,x
-	sta flicker_grow_drop.typelo
-	mva #3 flicker_grow_drop.typehi
-	mva #1 flicker_grow_drop.enabled
-	jmp x11
 	
-x21 	sub #'S'-4
+x20	sub #'s'
+	ldx #3
+	bne x_redraw
+x21	sub #'S'-4
+	ldx #3
+	bne x_redraw
+x22	sub #'w'-5
+	ldx #1
+	bne x_redraw
+x23	sub #'W'-5
+	ldx #2
+x_redraw
+:5	asl @
+	sta w1 ;columndta is page-aligned
+	txa
+	add #>draw_column.columndta
+	sta w1+1
+	lda level_screen_col
+	sub #2*platform_lag
 	tax
-	lda colindex,x
-	sta flicker_grow_drop.typelo
-	mva #3 flicker_grow_drop.typehi
-	mva #1 flicker_grow_drop.enabled
-	jmp x11
+	draw_tiles
+	jmp x12
 	
-x22 	sub #'w'-5
-	tax
-	lda colindex,x
-	sta flicker_grow_drop.typelo
-	mva #1 flicker_grow_drop.typehi
-	mva #1 flicker_grow_drop.enabled
-	jmp x11
+x0	rts
 	
-x23 	sub #'W'-5
-	tax
-	lda colindex,x
-	sta flicker_grow_drop.typelo
-	mva #2 flicker_grow_drop.typehi
-	mva #1 flicker_grow_drop.enabled
-	jmp x11
-	
-index	dta 0
-colindex	dta 0,32,64,96,128,160,196,224
+index	dta 0,0
 
 .endp
 
@@ -385,7 +458,7 @@ x_splat	;check if bumped into higher column
 	rts
 x14	lda under+1
 	a_in #'a' #'f' x15
-	;handle others
+	rts	;animated markers are not normal-column heights
 x15	lda under+1
 	cmp under
 	beq x10 ;same column in front
@@ -490,30 +563,14 @@ x0	rts
 .endp
 
 .proc	next_level
+	progress_complete
 	inc level
 	lda level
 	a_lt #3 x1
 	mva #0 level
 :3	dec txtbottom+8
 x1	inc txtbottom+8
-	mva #1 death
-	lda level
-	beq xl0
-	cmp #1
-	beq xl1
-	cmp #2
-	beq xl2
-	;? it should never get here
-	dta 2
-	
-xl0	mwa #lvl1 update_whats_under.ptr1
-	mwa #lvl1	draw_column.ptr3
-	rts
-xl1	mwa #lvl2 update_whats_under.ptr1
-	mwa #lvl2	draw_column.ptr3
-	rts
-xl2	mwa #lvl3 update_whats_under.ptr1
-	mwa #lvl3	draw_column.ptr3
+	mva #2 death
 	rts
 
 	 
@@ -525,43 +582,16 @@ x_jmpdec	;decide what kind of jump to do
 	jeq x0
 	
 	sta lastphase
-	lda control.do_jump
-	beq x01 ;no jump
-	cmp #255 ;waiting for clicker release
-	beq x01 ;no jump (no toggle allowed)
-	
-	;jump pressed
-	lda height
-	a_lt height+1 x04
-	
-	cmp height+2
-	beq x05
-	a_lt height+2 x05
-	;long jump down
-	mva #C_JLONGD pmg.draw_blob.jumpnext
+	lda control.fire_buffer
+	beq x_jump_not_accepted
+x_jump_accepted
+	mva #'!' txtbottom+22
+	mva #C_FIRE_INDICATOR control.jump_indicator
+x_jump_not_accepted
+	choose_jump
+	sta pmg.draw_blob.jumpnext
+	mva #0 control.fire_buffer
 	rts	
-	
-x01	;no jump pressed
-	lda height
-	cmp height+1
-	beq x02
-	a_lt height+1 x02
-
-	;jump down
-x03	mva #C_JDOWN pmg.draw_blob.jumpnext
-	rts
-	
-	;normal jump
-x02	mva #C_JNORM pmg.draw_blob.jumpnext
-	rts
-	
-x04	;high jump
-	mva #C_JHIGH pmg.draw_blob.jumpnext
-	rts
-	
-x05	;long jump
-	mva #C_JLONG pmg.draw_blob.jumpnext
-	rts
 
 lastphase	dta 9
 ;coltops1	dta <[vram+9*40+10], <[vram+7*40+10], <[vram+5*40+10]
@@ -578,19 +608,80 @@ coltops2
 ;coltops2	dta >[vram+9*40+10], >[vram+7*40+10], >[vram+5*40+10]
 
 .endp
+
+.proc	choose_jump
+	lda control.fire_buffer
+	beq x01
+x_pressed
+	lda height
+	a_lt height+1 x04
+	cmp height+2
+	beq x05
+	a_lt height+2 x05
+	lda #C_JLONGD
+	rts
+
+x01	lda height
+	cmp height+1
+	beq x02
+	a_lt height+1 x02
+	lda #C_JDOWN
+	rts
+
+x02	lda #C_JNORM
+	rts
+
+x04	lda #C_JHIGH
+	rts
+
+x05	lda #C_JLONG
+	rts
+.endp
 	
 gamevbi	phr
 	inc 20
+	lda control.fire_buffer
+	beq x_input_grace
+	dec control.fire_buffer
+x_input_grace
+	lda control.jump_grace
+	beq x_input_done
+	dec control.jump_grace
+x_input_done
+	lda control.fire_indicator
+	beq x_fire_done
+	dec control.fire_indicator
+	bne x_fire_done
+	mva #' ' txtbottom+15
+x_fire_done
+	lda control.jump_indicator
+	beq x_jump_done
+	dec control.jump_indicator
+	bne x_jump_done
+	mva #' ' txtbottom+22
+x_jump_done
 	mva #$00 colpf0 ;column color black
-	mva #$dd colpf0+1 ;light green
-	mva #$76 colpf0+2 ;blue
+	ldx level
+	lda level_color1,x
+	sta colpf0+1
+	lda level_color2,x
+	sta colpf0+2
 	lda 20
 	and #$03
 	add #$36 
 	sta colpf0+3 ;bad color red
-	mva #$04 colbk ;background darkgrey
+	lda level_background,x
+	sta colbk
+	lda death
+	cmp #1
+	beq x_splatter_colors
 	mva #$0f colpm0
 	mva #$00 colpm0+1
+	jmp x_colors_done
+x_splatter_colors
+	mva #$36 colpm0
+	mva #$d8 colpm0+1
+x_colors_done
 	mva #01 prior
 	mva #>logofnt chbase
 	rmt.play
@@ -604,10 +695,10 @@ gamevbi	phr
 	*/
 
 	;debug info
-	mva control.do_jump txtbottom
+	/*mva control.do_jump txtbottom
 	mva trig0 txtbottom+1
 	mva skctl txtbottom+2
-	mva dbgcount txtbottom+3
+	mva dbgcount txtbottom+3*/
 x0	plr
 	rti
 	
@@ -619,8 +710,20 @@ gamedli	pha
 	rti
 	
 gamedli2	phr
+	mwa #gamedli3 dli_ptr
 	rmt.play
 	;mva #$14 colbk
+	plr
+	rti
+
+gamedli3	phr
+	mva #>logofnt chbase
+	mwa #gamedli4 dli_ptr
+	plr
+	rti
+
+gamedli4	phr
+	mva #>gamefnt chbase
 	plr
 	rti
 
@@ -633,27 +736,46 @@ dl	dta $70,$70,$42,a(txttop),$82
 	dta $94
 :6	dta $14
 
-	dta $44,a(txtbottom)
-:7	dta 4
+	dta $c4,a(txtbottom)
+	dta 2,$82
+:5	dta 4
 	dta $41,a(dl)
 	
 txttop	ins 'gfx\bbb_logo.atrmap.dat' ;line export 0,0 - 0,0
-txtbottom dta d' LEVEL: 1                       '
-	dta d'                                '
-	dta d'                                '
-	dta d'                                '
-	dta d'                                '
-	dta d'  CREATED BY MATOSIMI AND JOSE  '
-	dta d'--------------------------------'
-	dta d'  ABBUC SOFTWARE CONTEST 2018   '
+txtbottom dta d' LEVEL: 1 FIRE:  JUMP:'
+:10	dta d' '
+txtprogress_top
+	:12 dta 76
+	dta 32,33,32,33,32,33,72,73
+	:12 dta 76
+txtprogress_bottom
+	:12 dta 76
+	dta 34,35,34,35,34,35,74,75
+	:12 dta 76
+:5	dta d'                                '
+;	dta d'  CREATED BY MATOSIMI AND JOSE  '
+;	dta d'--------------------------------'
+;	dta d'  ABBUC SOFTWARE CONTEST 2018   '
 	;dta d'                                '
 	;dta d'   HTTP://MATOSIMI.ATARI.ORG    '
 ;init level
 .proc	init_level
-	mva #0 draw_column.ldindex
-	sta death
-	sta update_whats_under.index
-	mva #18 repeat
+	ldx level
+	mva level_start_lo,x levelptr
+	mva level_start_hi,x levelptr+1
+	mva level_end_lo,x levelend
+	mva level_end_hi,x levelend+1
+	mva level_length_lo,x progress_length
+	mva level_length_hi,x progress_length+1
+	mva #0 progress_fraction
+	sta progress_fraction+1
+	sta progress_percent
+	update_progress_display
+	mva #0 death
+	mva #$ff update_whats_under.index
+	sta update_whats_under.index+1
+	mva #prefill_columns repeat
+	mva #entry_col level_screen_col
 	mva #7 move_level.phase
 	
 	check_colision.init
@@ -662,7 +784,7 @@ x2
 	draw_column
 	mva #1 scroll_left.enable
 	scroll_left
-	inc draw_column.ldindex
+	advance_column
 	mva #1 scroll_left.enable
 	scroll_left
 	dec repeat
@@ -689,7 +811,8 @@ x1	scroll_left
 x2	draw_column
 	jmp x1
 	
-x3	inc draw_column.ldindex
+x3	advance_column
+	progress_step
 	jmp x1
 	
 x4	mva #7 phase
@@ -697,12 +820,149 @@ x4	mva #7 phase
 phase	dta 7
 .endp
 
+; Screen X of levelptr's left tile. Each logical column is two VRAM bytes.
+level_screen_col	dta entry_col
+.proc	advance_column
+	inw levelptr
+	inc level_screen_col
+	inc level_screen_col
+	rts
+.endp
+
+.proc	progress_step
+	ldx progress_percent
+	cpx #99
+	beq x0
+	lda progress_fraction
+	add #100
+	sta progress_fraction
+	lda progress_fraction+1
+	adc #0
+	sta progress_fraction+1
+	bcs x1
+
+x_check	lda progress_fraction+1
+	a_lt progress_length+1 x_done
+	bne x1
+	lda progress_fraction
+	a_lt progress_length x_done
+
+x1	lda progress_fraction
+	sub progress_length
+	sta progress_fraction
+	lda progress_fraction+1
+	sbc progress_length+1
+	sta progress_fraction+1
+	inx
+	x_lt #99 x_check
+x_done	cpx progress_percent
+	beq x0
+	stx progress_percent
+	update_progress_display
+x0	rts
+.endp
+
+.proc	progress_complete
+	mva #100 progress_percent
+	update_progress_display
+	rts
+.endp
+
+.proc	update_progress_display
+	lda progress_percent
+	ldx #0
+	a_lt #100 x_hundreds
+	sub #100
+	ldx #1
+x_hundreds
+	stx progress_hundreds
+	ldy #0
+x_tens
+	a_lt #10 x_digits
+	sub #10
+	iny
+	jmp x_tens
+x_digits
+	sty progress_tens
+	tax
+	stx progress_units
+
+	ldx progress_hundreds
+	lda progress_top_left,x
+	sta txtprogress_top+12
+	lda progress_top_right,x
+	sta txtprogress_top+13
+	lda progress_bottom_left,x
+	sta txtprogress_bottom+12
+	lda progress_bottom_right,x
+	sta txtprogress_bottom+13
+
+	ldx progress_tens
+	lda progress_top_left,x
+	sta txtprogress_top+14
+	lda progress_top_right,x
+	sta txtprogress_top+15
+	lda progress_bottom_left,x
+	sta txtprogress_bottom+14
+	lda progress_bottom_right,x
+	sta txtprogress_bottom+15
+
+	ldx progress_units
+	lda progress_top_left,x
+	sta txtprogress_top+16
+	lda progress_top_right,x
+	sta txtprogress_top+17
+	lda progress_bottom_left,x
+	sta txtprogress_bottom+16
+	lda progress_bottom_right,x
+	sta txtprogress_bottom+17
+
+	ldx #10
+	lda progress_top_left,x
+	sta txtprogress_top+18
+	lda progress_top_right,x
+	sta txtprogress_top+19
+	lda progress_bottom_left,x
+	sta txtprogress_bottom+18
+	lda progress_bottom_right,x
+	sta txtprogress_bottom+19
+	rts
+.endp
+
+progress_fraction	dta 0,0
+progress_length	dta 0,0
+progress_percent	dta 0
+progress_hundreds	dta 0
+progress_tens	dta 0
+progress_units	dta 0
+progress_top_left	dta 32,36,40,44,48,52,56,60,64,68,72
+progress_top_right	dta 33,37,41,45,49,53,57,61,65,69,73
+progress_bottom_left	dta 34,38,42,46,50,54,58,62,66,70,74
+progress_bottom_right	dta 35,39,43,47,51,55,59,63,67,71,75
+start_offset	equ prefill_columns-player_lag
+level_length_lo	dta <[lvl1_finish-lvl1-start_offset],<[lvl2_finish-lvl2-start_offset],<[lvl3_finish-lvl3-start_offset]
+level_length_hi	dta >[lvl1_finish-lvl1-start_offset],>[lvl2_finish-lvl2-start_offset],>[lvl3_finish-lvl3-start_offset]
+; Mode 2 HUD ink uses PF1 luminance against PF2, so keep them distinct.
+level_color1	dta $ce,$de,$ae
+level_color2	dta $74,$94,$54
+level_background	dta $02,$04,$06
+
 	
 .proc	draw_column
 	mva #>columndta w1+1
-	ldx ldindex
-	lda leveldata,x
-ptr3	equ *-2
+	ldy #0
+	lda levelptr+1
+	cmp levelend+1
+	bcc draw_data
+	bne emptycolumn
+	lda levelptr
+	cmp levelend
+	bcc draw_data
+	
+emptycolumn	mwa #columndta+16*62 w1
+	jmp x4
+
+draw_data	lda (levelptr),y
 	a_in #'a' #'e' norm
 	a_in #'A' #'E' red
 	a_in #'I' #'M' red2
@@ -768,21 +1028,9 @@ move	sub #'('
 finish	lda #7
 	jmp x2
 
-x4	;actual drawing routine
-	ldy #0
-.rept	16,#	
-	lda (w1),y
-	sta vram+36+40*:1
-	iny
-.endr
-.rept	16,#	
-	lda (w1),y
-	sta vram+36+40*:1+1
-	iny
-.endr	
-	rts
+x4	ldx level_screen_col
+	jmp draw_tiles
 	
-ldindex	dta 0	
 	.align $100
 	; column data - bbb2.atrmap column export 0,0 -> 3,0
 columndta	ins 'bbb2.atrmap.dat' ;data of columns
@@ -790,76 +1038,19 @@ columndta	ins 'bbb2.atrmap.dat' ;data of columns
 .endp
 
 
-;flicker grow column or drop column
-.proc	flicker_grow_drop
-
-	lda enabled
-	jeq x0
-	
-	lda #>draw_column.columndta
-	add typehi
-	sta w1+1
-	
-	lda #<draw_column.columndta
-	add typelo
-	sta w1
-		
-	;drawing	
+.proc	draw_tiles
 	ldy #0
 .rept	16,#	
 	lda (w1),y
-	sta vram+15+40*:1
+	sta vram+40*:1,x
 	iny
 .endr
 .rept	16,#	
 	lda (w1),y
-	sta vram+15+40*:1+1
+	sta vram+40*:1+1,x
 	iny
 .endr	
-	mva #0 enabled
-x0	rts
-
-
-/*	
-	lda enabled
-	jeq x0
-	
-	mva #>draw_column.columndta w1+1
-	lda frame
-	jeq x01	;skip frame 0
-	and #$01
-:5	asl @
-	add #<draw_column.columndta
-	bcc x1
-	inc w1+1	
-x1	sta w1
-	
-	;drawing	
-	ldy #0
-.rept	16,#	
-	lda (w1),y
-	sta vram+14+40*:1
-	iny
-.endr
-.rept	16,#	
-	lda (w1),y
-	sta vram+14+40*:1+1
-	iny
-.endr	
-x01	inc frame
-	lda frame
-	cmp #4
-	bne x0
-	
-	mva #0 frame
-	sta enabled
-
-x0	rts
-
-frame	dta 0 */
-typelo	dta 0
-typehi	dta 0
-enabled	dta 0
+	rts
 .endp
 	
 .proc	scroll_left_soft
@@ -878,17 +1069,29 @@ hsc	dta 0
 	
 .proc	scroll_left
 	lda enable	;enabled by soft scrolling routine
-	beq x0
+	jeq x0
 
-	ldx #1
-x1
-.rept	16,#	
-	mva vram+40*:1,x vram+40*:1-1,x
+	; Copy left-to-right: source and destination overlap by one byte.
+.rept	37,#
+	mva vram+1+# vram+#
+	mva vram+40+1+# vram+40+#
+	mva vram+80+1+# vram+80+#
+	mva vram+120+1+# vram+120+#
+	mva vram+160+1+# vram+160+#
+	mva vram+200+1+# vram+200+#
+	mva vram+240+1+# vram+240+#
+	mva vram+280+1+# vram+280+#
+	mva vram+320+1+# vram+320+#
+	mva vram+360+1+# vram+360+#
+	mva vram+400+1+# vram+400+#
+	mva vram+440+1+# vram+440+#
+	mva vram+480+1+# vram+480+#
+	mva vram+520+1+# vram+520+#
+	mva vram+560+1+# vram+560+#
+	mva vram+600+1+# vram+600+#
 .endr
-	inx
-	cpx #38
-	bne x1
 	mva #0 enable
+	dec level_screen_col
 x0	rts
 	
 enable	dta 0
@@ -899,6 +1102,8 @@ enable	dta 0
 .proc	init
 	mva #88 hposp0
 	sta hposp0+1
+	mva #0 sizep0
+	sta sizep0+1
 	ldx #0
 	lda #0
 x1	sta mypmbase,x
@@ -946,7 +1151,7 @@ x1	lda plrdata,x
 	mva #0 jumpphase
 	mva jumpnext jumptype
 	mva #0 jumpnext
-	mva #255 control.do_jump ;wait for clicker release
+	mva #C_LATE_GRACE control.jump_grace
 x0	rts
 
 normjump	;dta -6,-3,-1,0,0,1,3,6
@@ -997,7 +1202,7 @@ plrdata2
 	mva #$c0 nmien ;c0
 	mva #32+1+12+16 dmactl
 	mva #$03 gractl
-	mva >mypmbase pmbase
+	mva #>[mypmbase-$400] pmbase ;single-line player 0 starts $400 above PMBASE
 	;mva #1 sizep0+1
 	mva #8 consol
 	rts
@@ -1095,34 +1300,104 @@ nmi_vbi	jmp (vbi_ptr)
 	.align $400
 gamefnt	ins "bbb.fnt"
 logofnt	ins "gfx\bbb_logo.fnt",0,25*8
+	; 2x2 glyphs for the large level-progress percentage.
+	.ds 7*8
+	; 0
+	dta $00,$07,$07,$18,$18,$18,$18,$19
+	dta $00,$e0,$e0,$18,$18,$78,$78,$98
+	dta $19,$1e,$1e,$18,$18,$07,$07,$00
+	dta $98,$18,$18,$18,$18,$e0,$e0,$00
+	; 1
+	dta $00,$01,$01,$07,$07,$01,$01,$01
+	dta $00,$80,$80,$80,$80,$80,$80,$80
+	dta $01,$01,$01,$01,$01,$07,$07,$00
+	dta $80,$80,$80,$80,$80,$e0,$e0,$00
+	; 2
+	dta $00,$07,$07,$18,$18,$00,$00,$00
+	dta $00,$e0,$e0,$18,$18,$18,$18,$60
+	dta $00,$01,$01,$06,$06,$1f,$1f,$00
+	dta $60,$80,$80,$00,$00,$f8,$f8,$00
+	; 3
+	dta $00,$1f,$1f,$00,$00,$00,$00,$07
+	dta $00,$e0,$e0,$18,$18,$18,$18,$e0
+	dta $07,$00,$00,$00,$00,$1f,$1f,$00
+	dta $e0,$18,$18,$18,$18,$e0,$e0,$00
+	; 4
+	dta $00,$00,$00,$01,$01,$06,$06,$18
+	dta $00,$60,$60,$e0,$e0,$60,$60,$60
+	dta $18,$1f,$1f,$00,$00,$00,$00,$00
+	dta $60,$f8,$f8,$60,$60,$60,$60,$00
+	; 5
+	dta $00,$1f,$1f,$18,$18,$18,$18,$1f
+	dta $00,$f8,$f8,$00,$00,$00,$00,$e0
+	dta $1f,$00,$00,$00,$00,$1f,$1f,$00
+	dta $e0,$18,$18,$18,$18,$e0,$e0,$00
+	; 6
+	dta $00,$07,$07,$18,$18,$18,$18,$1f
+	dta $00,$e0,$e0,$00,$00,$00,$00,$e0
+	dta $1f,$18,$18,$18,$18,$07,$07,$00
+	dta $e0,$18,$18,$18,$18,$e0,$e0,$00
+	; 7
+	dta $00,$1f,$1f,$00,$00,$00,$00,$01
+	dta $00,$f8,$f8,$18,$18,$60,$60,$80
+	dta $01,$06,$06,$06,$06,$06,$06,$00
+	dta $80,$00,$00,$00,$00,$00,$00,$00
+	; 8
+	dta $00,$07,$07,$18,$18,$18,$18,$07
+	dta $00,$e0,$e0,$18,$18,$18,$18,$e0
+	dta $07,$18,$18,$18,$18,$07,$07,$00
+	dta $e0,$18,$18,$18,$18,$e0,$e0,$00
+	; 9
+	dta $00,$07,$07,$18,$18,$18,$18,$07
+	dta $00,$e0,$e0,$18,$18,$18,$18,$f8
+	dta $07,$00,$00,$00,$00,$07,$07,$00
+	dta $f8,$18,$18,$18,$18,$e0,$e0,$00
+	; %
+	dta $00,$1e,$1e,$1e,$1e,$00,$00,$01
+	dta $00,$00,$00,$18,$18,$60,$60,$80
+	dta $01,$06,$06,$18,$18,$00,$00,$00
+	dta $80,$00,$00,$78,$78,$78,$78,$00
+	:8 dta 0
+	.ds 1024-32*8-44*8-8
 floatfnt	ins "floating_platform.fnt",0,36*8
 
 	.align $100	
 leveldata	
 lvl1	
-	dta c"     aaaaaaaaaasSbbbb()aaaaa"
+/*	dta c"     aaaaaaaaaasSbbbb()aaaaa"
 :255	dta c"a"
 :6	dta c"aaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaa"
 	dta c"     aaaaa()aaaIJKLMaaz"
-	
+	*/
 	dta c"     aaaaaaaaaaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaa"
 	dta c"aaaaaaaaaaaaaaaaaaaabaaaaaaaaaabaaaaaaaaaaabaaaa"
 	dta c"aaaaabbbbbbbaaaaabbbbbbaaaaabbbbabbbbbaaaaaaaaaa"
 	dta c"aaaaaaaaaaabbbbbbbccccccdddddddcccccddddddcccccc"
 	dta c"bbbbbaaaaaaaaaaabaaaabaaaabbbaaaaabaaaaaaaaaaaaa"
-	dta c"aaaaaaa                                         "
+	dta c"aaaaaaa"
+lvl1_finish	dta c"                                         "
+lvl1_end
 lvl2	dta c"     aaaaaaaaaabbbbbbbAbbbbbbaaaaaAaaaaaAaAaAaaa"
 	dta c"aaabbbbbbbbbbBbbbbccccCccbbaaaaaaaaaaaaaaaaaaaaa"
 	dta c"aabbbcccdddcccbbbaaabbbcccdddcccbbaaaaaAaaaaaaaa"
 	dta c"aaabbbbbbAbBbbbAaaaaaaabbbbbbAbBbbbAbbbbbbbbbbbb"
-	dta c"aAaAaAaAaAaAaAaAaaaaabcdeeeeEeeeeddccbbaaaaaaaa "
+	dta c"aAaAaAaAaAaAaAaAaaaaabcdeeeeEeeeeddccbbaaaaaaaa"
+lvl2_finish	dta c" "
 	dta c"                                                "	
+lvl2_end
 lvl3	dta c"     aaaaaaaaaaaababababaAaaaabaaaaabaaaaababaaa"
 	dta c"aaabbbbbbabbbbbaaaaaaaabcdddccbbaAaaaAabccCcCcbb"
 	dta c"abBbcdeddccbbaaaAaAaAabcCcCcbbaabbbaaabbbaaababa"
 	dta c"bbbcbbbcbbbcCcccddCddCdCddCdCdccbbaaaaaaaaaaaaaa"
-	dta c"aaaaabbbcccBccBccbbaAaAaAaaa                    "
+	dta c"aaaaabbbcccBccBccbbaAaAaAaaa"
+lvl3_finish	dta c"                    "
 	dta c"                                                "	
+lvl3_end
+
+level_start_lo	dta <lvl1,<lvl2,<lvl3
+level_start_hi	dta >lvl1,>lvl2,>lvl3
+level_end_lo	dta <lvl1_end,<lvl2_end,<lvl3_end
+level_end_hi	dta >lvl1_end,>lvl2_end,>lvl3_end
 
 	
 	
