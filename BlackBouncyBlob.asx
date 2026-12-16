@@ -60,6 +60,10 @@ debug_hidetitle = 1
 .endif
 debug_slowmo = 1 ;0 ;set to 1 for normal speed; timing windows scale with it
 
+.ifndef debug_start_level
+debug_start_level = 1 ;level to start from when debugging (1-28)
+.endif
+
 	org code
 .local	init
 	mwa #idl $230
@@ -107,14 +111,17 @@ C_JLONG	equ 1
 C_JHIGH	equ 2
 C_JDOWN	equ 3
 C_JLONGD	equ 4	;long and down at the same time
-C_INPUT_BUFFER	equ 4*debug_slowmo ;VBI ticks, including the arming frame
+C_INPUT_BUFFER	equ 9*C_PAUSE ;VBI ticks: eight bounce phases plus one phase of margin
 C_LATE_GRACE	equ 4*debug_slowmo ;VBI ticks from contact, eligible only in phase 0
 C_FIRE_INDICATOR	equ 20 ;visible VBI frames
+C_FINISH_BOUNCES	equ 5
 
 .local	game
-	mva #0 level
+	mva #debug_start_level-1 level
 	sta difficulty
 	sta checkpoint_valid
+	mva #1 rmt.stop
+	mva #0 music_pending
 start	
 	ift debug_hidetitle == 0
 	jsr titlescreen.main
@@ -133,18 +140,19 @@ gstart	mva #0 control.fire_buffer
 	sta control.jump_grace
 	sta control.fire_indicator
 	sta control.jump_indicator
-	mva #' ' txtbottom+15
-	sta txtbottom+22
+	mva #' ' txtbottom+8
+	sta txtbottom+12
 	init_level
 	
 	jmp wait
-play	rmt.init
+play	mva #1 music_pending
+	increment_level_attempt
 	mva #0 control.fire_buffer
 	sta control.jump_grace
 	sta control.fire_indicator
 	sta control.jump_indicator
-	mva #' ' txtbottom+15
-	sta txtbottom+22
+	mva #' ' txtbottom+8
+	sta txtbottom+12
 	pause 2
 	
 x1	lda pmg.draw_blob.jumptype
@@ -227,6 +235,10 @@ x90	dec repeat
 	
 	mva #1 scroll_left.enable
 	scroll_left
+	ldx #0
+	draw_column.lookup
+	ldx #44
+	draw_tiles
 	pause 2
 	mva random colpm0+1
 	jmp x90
@@ -316,8 +328,13 @@ select_latch	dta 0
 x10	lda control.do_jump
 	bne x0
 	mva #1 control.do_jump
+	lda finish_mode
+	bne x0
+	lda under+1
+	cmp #$1e
+	beq x0
 	mva #C_INPUT_BUFFER control.fire_buffer
-	mva #'!' txtbottom+15
+	mva #'!' txtbottom+8
 	mva #C_FIRE_INDICATOR control.fire_indicator
 	inc dbgcount
 x0	rts
@@ -328,19 +345,27 @@ x0	rts
 .proc	control
 
 	clicker
+	lda finish_mode
+	bne x_ignore_fire
+	lda under+1
+	cmp #$1e
+	beq x_ignore_fire
 	lda pmg.draw_blob.jumpphase
 	bne x0
 	lda jump_grace
 	beq x0
 	lda fire_buffer
 	beq x0
-	mva #'!' txtbottom+22
+	mva #'!' txtbottom+12
 	mva #C_FIRE_INDICATOR jump_indicator
 	choose_jump
 	sta pmg.draw_blob.jumptype
 	mva pmg.draw_blob.next_drop pmg.draw_blob.drop
 	mva #0 fire_buffer
 	sta jump_grace
+	jmp x0
+x_ignore_fire
+	mva #0 fire_buffer
 x0	rts
 do_jump	dta 0
 fire_buffer	dta 0
@@ -418,6 +443,9 @@ under	dta 0,0,0
 height	dta 0,0,0
 playerptr	dta 0,0
 death	dta 0
+music_pending	dta 0
+finish_mode	dta 0
+finish_jumps	dta 0
 jump_origin_height	dta 0
 jump_active	dta 0
 
@@ -447,14 +475,14 @@ contact_release	dta 0,$37,$38,$39,$3a,$3a
 	cmp #7
 	jeq x_decide
 	cmp #4
-	bne x_done
+	jne x_done
 	lda jump_active
-	beq x_done
+	jeq x_done
 	lda pmg.draw_blob.jumptype
 	cmp #C_JLONG
 	beq x_middle
 	cmp #C_JLONGD
-	bne x_done
+	jne x_done
 x_middle
 	; At the apex the cursor is on the skipped column, not the landing.
 	lda jump_origin_height
@@ -466,7 +494,7 @@ x_push
 	cmp #$1e
 	jeq x_finish
 	cmp #$21
-	beq x_dead
+	jeq x_dead
 	a_in #5 #8 x_dead
 	lda height
 	jeq x_dead
@@ -475,6 +503,11 @@ x_push
 	cmp ynormal
 	bne x_dead
 	mva #0 jump_active
+	lda music_pending
+	beq x_music_ready
+	mva #0 music_pending
+	rmt.init
+x_music_ready
 	lda #0
 	contact_graphics
 	lda under
@@ -490,10 +523,28 @@ x_push
 x_checkpoint
 	jmp save_checkpoint
 x_finish
+	mva #0 control.fire_buffer
+	lda finish_mode
+	bne x_finish_bounce
+	progress_complete
+	mva #1 finish_mode
+	mva #0 finish_jumps
+	mva #C_JNORM pmg.draw_blob.jumptype
+	mva #C_JNORM pmg.draw_blob.jumpnext
+	rts
+x_finish_bounce
+	inc finish_jumps
+	lda finish_jumps
+	cmp #C_FINISH_BOUNCES
+	bcc x_finish_done
+	mva #0 finish_mode
+	sta finish_jumps
 	next_level
+x_finish_done
 	rts
 x_dead
 	mva #1 death
+	mva #1 rmt.stop
 x_done
 	rts
 
@@ -504,17 +555,45 @@ x_release
 	jmp contact_graphics
 
 x_decide
+	lda finish_mode
+	bne x_finish_jump
+	; Do not let a buffered press queue a jump over the ending platform.
+	lda under+1
+	cmp #$1e
+	beq x_ignore_fire
 	lda control.fire_buffer
 	jeq x_choose
-	mva #'!' txtbottom+22
+	mva #'!' txtbottom+12
 	mva #C_FIRE_INDICATOR control.jump_indicator
 x_choose
 	choose_jump
 	sta pmg.draw_blob.jumpnext
 	mva #0 control.fire_buffer
 	rts
+x_ignore_fire
+	mva #0 control.fire_buffer
+	mva #C_JNORM pmg.draw_blob.jumpnext
+	rts
+x_finish_jump
+	mva #0 control.fire_buffer
+	mva #C_JNORM pmg.draw_blob.jumpnext
+	rts
 
 .proc	contact_graphics
+	pha
+	lda under
+	cmp #$22
+	bcc x_static_art
+	cmp #$28
+	bcs x_static_art
+	pla
+	bne x_dynamic_done
+	ldx height
+	stx jump_origin_height
+x_dynamic_done
+	rts
+x_static_art
+	pla
 	bne x_release_art
 	ldx height
 	stx jump_origin_height
@@ -551,6 +630,7 @@ x_marker
 	sub #29
 	a_ge below_tip-$09,x x_done
 	mva #1 death
+	mva #1 rmt.stop
 x_done
 	rts
 below_tip	dta 90,106,122,138,106,122,90,106,90
@@ -575,7 +655,9 @@ lastphase	dta 9
 	beq x_long
 	lda #C_JHIGH
 	rts
-x_long	lda height
+x_long	lda under+1
+	a_in #$09 #$0b x_flat ;top spike variants
+	lda height
 	sub height+2
 	bcc x_flat
 	beq x_flat
@@ -614,13 +696,13 @@ x_input_done
 	beq x_fire_done
 	dec control.fire_indicator
 	bne x_fire_done
-	mva #' ' txtbottom+15
+	mva #' ' txtbottom+8
 x_fire_done
 	lda control.jump_indicator
 	beq x_jump_done
 	dec control.jump_indicator
 	bne x_jump_done
-	mva #' ' txtbottom+22
+	mva #' ' txtbottom+12
 x_jump_done
 	mva #$00 colpf0 ;column color black
 	lda #$ce
@@ -717,8 +799,7 @@ dl	dta $60,$70,$70,$70,$42,a(txttop),2
 	dta $41,a(dl)
 	
 txttop	ins 'gfx\bbb_logo.atrmap.dat' ;line export 0,0 - 0,0
-txtbottom dta d' LEVEL:01 FIRE:  JUMP:'
-:10	dta d' '
+txtbottom dta d'LV:01 F:  J:  ATT:00000 EASY    '
 txtprogress_top
 	:12 dta 76
 	dta 32,33,32,33,32,33,72,73
@@ -785,6 +866,8 @@ x_level_configured
 	progress_reset
 	update_progress_display
 	mva #0 death
+	sta finish_mode
+	sta finish_jumps
 	mva #prefill_columns repeat
 	mva #entry_col level_screen_col
 	mva #7 move_level.phase
@@ -841,10 +924,132 @@ x_level_units
 	tay
 	txa
 	add #"0"
-	sta txtbottom+7
+	sta txtbottom+3
 	tya
 	add #"0"
-	sta txtbottom+8
+	sta txtbottom+4
+	update_attempt_display
+	rts
+.endp
+
+.proc	increment_level_attempt
+	lda level
+	asl @
+	tax
+	lda level_attempts,x
+	add #1
+	sta level_attempts,x
+	bne x_update
+	inx
+	lda level_attempts,x
+	add #1
+	sta level_attempts,x
+x_update
+	update_attempt_display
+	rts
+.endp
+
+.proc	update_attempt_display
+	lda level
+	asl @
+	tax
+	lda level_attempts,x
+	sta attempt_value
+	inx
+	lda level_attempts,x
+	sta attempt_value+1
+
+	mva #0 attempt_digit
+x_ten_thousands
+	lda attempt_value+1
+	cmp #$27
+	bcc x_ten_thousands_done
+	bne x_sub_ten_thousands
+	lda attempt_value
+	cmp #$10
+	bcc x_ten_thousands_done
+x_sub_ten_thousands
+	lda attempt_value
+	sub #$10
+	sta attempt_value
+	lda attempt_value+1
+	sbc #$27
+	sta attempt_value+1
+	inc attempt_digit
+	jmp x_ten_thousands
+x_ten_thousands_done
+	lda attempt_digit
+	add #"0"
+	sta txtbottom+18
+
+	mva #0 attempt_digit
+x_thousands
+	lda attempt_value+1
+	cmp #$03
+	bcc x_thousands_done
+	bne x_sub_thousands
+	lda attempt_value
+	cmp #$e8
+	bcc x_thousands_done
+x_sub_thousands
+	lda attempt_value
+	sub #$e8
+	sta attempt_value
+	lda attempt_value+1
+	sbc #$03
+	sta attempt_value+1
+	inc attempt_digit
+	jmp x_thousands
+x_thousands_done
+	lda attempt_digit
+	add #"0"
+	sta txtbottom+19
+
+	mva #0 attempt_digit
+x_hundreds
+	lda attempt_value+1
+	bne x_sub_hundreds
+	lda attempt_value
+	cmp #100
+	bcc x_hundreds_done
+x_sub_hundreds
+	lda attempt_value
+	sub #100
+	sta attempt_value
+	lda attempt_value+1
+	sbc #0
+	sta attempt_value+1
+	inc attempt_digit
+	jmp x_hundreds
+x_hundreds_done
+	lda attempt_digit
+	add #"0"
+	sta txtbottom+20
+
+	mva #0 attempt_digit
+x_tens
+	lda attempt_value+1
+	bne x_sub_tens
+	lda attempt_value
+	cmp #10
+	bcc x_tens_done
+x_sub_tens
+	lda attempt_value
+	sub #10
+	sta attempt_value
+	lda attempt_value+1
+	sbc #0
+	sta attempt_value+1
+	inc attempt_digit
+	jmp x_tens
+x_tens_done
+	lda attempt_digit
+	add #"0"
+	sta txtbottom+21
+
+	lda attempt_value
+	add #"0"
+	sta txtbottom+22
 	rts
 .endp
 
@@ -865,6 +1070,8 @@ x_hard
 .endp
 
 .proc	move_level
+	lda finish_mode
+	bne x_done
 	lda phase
 	cmp #7
 	beq x2
@@ -1072,6 +1279,10 @@ progress_top_right	dta 33,37,41,45,49,53,57,61,65,69,73
 progress_bottom_left	dta 34,38,42,46,50,54,58,62,66,70,74
 progress_bottom_right	dta 35,39,43,47,51,55,59,63,67,71,75
 checkpoint_pointer	dta 0,0
+level_attempts
+:28	dta 0,0
+attempt_value	dta 0,0
+attempt_digit	dta 0
 checkpoint_height	dta 0
 checkpoint_valid	dta 0
 difficulty	dta 0
@@ -1402,6 +1613,25 @@ approach_glyph	dta 0
 	sta moving_id
 	sub #$22
 	tax
+	cpx #4
+	bcc x_mirrored_side
+	lda redraw_floater.index
+	cmp #5
+	bcc x_left_platform
+	lda moving_id
+	cmp #$26
+	beq x_surface
+	jmp x0
+x_left_platform
+	lda moving_id
+	cmp #$27
+	bne x0
+x_surface
+	ldx moving_id
+	lda surface_height,x
+	rts
+
+x_mirrored_side
 	txa
 	and #1
 	bne x_forward
@@ -1655,8 +1885,79 @@ x1	jsr rmt.RASTERMUSICTRACKER+3
 .endp
 
 stop	dta 0	
+
 .endl	
 	
-	
+.local	splat
+
+; SPRITE 0
+; FRAME 0
+SPLAT_SPR_0_FRM_0
+  dta $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $03, $07, $07, $0f, $0f, $0f
+  dta $0f, $0f, $0f, $0f, $07, $03, $01, $00, $00, $00, $00, $00, $00, $00, $00, $00
+; FRAME 1
+SPLAT_SPR_0_FRM_1
+  dta $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $02, $07, $0b, $0f, $1f, $1f
+  dta $1f, $1f, $0f, $0f, $05, $03, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
+; FRAME 2
+SPLAT_SPR_0_FRM_2
+  dta $00, $00, $00, $00, $00, $00, $00, $00, $1b, $0b, $07, $0e, $0c, $18, $18, $18
+  dta $18, $18, $1c, $0c, $0f, $0f, $1b, $10, $00, $00, $00, $00, $00, $00, $00, $00
+; FRAME 3
+SPLAT_SPR_0_FRM_3
+  dta $00, $00, $00, $00, $01, $11, $18, $08, $02, $02, $03, $09, $0c, $6c, $0c, $00
+  dta $18, $18, $0b, $02, $06, $02, $02, $10, $30, $00, $01, $01, $01, $00, $00, $00
+; FRAME 4
+SPLAT_SPR_0_FRM_4
+  dta $00, $01, $01, $20, $10, $00, $00, $00, $02, $06, $04, $00, $00, $c0, $08, $08
+  dta $08, $00, $00, $00, $04, $06, $02, $00, $20, $40, $00, $00, $00, $01, $01, $00
+; FRAME 5
+SPLAT_SPR_0_FRM_5
+  dta $00, $01, $00, $20, $01, $01, $11, $11, $1b, $0f, $07, $06, $0e, $b8, $0c, $0c
+  dta $0c, $08, $0e, $0e, $1f, $17, $33, $01, $01, $41, $01, $00, $00, $00, $01, $00
+; FRAME 6
+SPLAT_SPR_0_FRM_6
+  dta $00, $01, $01, $20, $21, $01, $11, $11, $1b, $0f, $07, $07, $0e, $be, $8c, $0c
+  dta $0c, $08, $0e, $0e, $1f, $1f, $37, $03, $01, $41, $41, $00, $00, $00, $01, $01
+; FRAME 7
+SPLAT_SPR_0_FRM_7
+  dta $00, $01, $01, $21, $21, $21, $11, $11, $1b, $0f, $0f, $07, $0f, $be, $9e, $8c
+  dta $0c, $0c, $0e, $0e, $1f, $1f, $3f, $07, $03, $41, $41, $41, $00, $00, $01, $01
+
+; SPRITE 1
+; FRAME 0
+SPLAT_SPR_1_FRM_0
+  dta $00, $00, $00, $00, $00, $00, $00, $00, $00, $80, $c0, $e0, $a0, $a0, $e0, $e0
+  dta $a0, $a0, $e0, $e0, $e0, $c0, $c0, $00, $00, $00, $00, $00, $00, $00, $00, $00
+; FRAME 1
+SPLAT_SPR_1_FRM_1
+  dta $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $40, $e0, $80, $b0, $f8, $f8
+  dta $b8, $b8, $d0, $e0, $e0, $40, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
+; FRAME 2
+SPLAT_SPR_1_FRM_2
+  dta $00, $00, $00, $00, $00, $80, $80, $88, $d8, $f0, $f0, $70, $38, $18, $18, $18
+  dta $18, $18, $38, $70, $f0, $e8, $e8, $04, $80, $80, $00, $00, $00, $00, $00, $00
+; FRAME 3
+SPLAT_SPR_1_FRM_3
+  dta $00, $00, $00, $00, $00, $08, $10, $10, $40, $40, $c2, $82, $b8, $30, $18, $08
+  dta $00, $78, $30, $84, $e6, $60, $20, $00, $00, $10, $18, $08, $00, $00, $00, $00
+; FRAME 4
+SPLAT_SPR_1_FRM_4
+  dta $00, $00, $00, $04, $08, $00, $00, $00, $40, $60, $21, $02, $00, $00, $10, $10
+  dta $10, $00, $00, $03, $20, $60, $40, $00, $00, $00, $00, $08, $04, $00, $00, $00
+; FRAME 5
+SPLAT_SPR_1_FRM_5
+  dta $00, $00, $00, $04, $00, $00, $10, $10, $f0, $e0, $e1, $78, $30, $10, $30, $30
+  dta $30, $10, $78, $61, $e0, $e0, $e0, $30, $10, $00, $00, $00, $04, $00, $00, $00
+; FRAME 6
+SPLAT_SPR_1_FRM_6
+  dta $00, $00, $00, $04, $04, $00, $10, $10, $f0, $e0, $e1, $f9, $70, $30, $30, $30
+  dta $30, $10, $78, $61, $e1, $e0, $e0, $f0, $10, $00, $00, $00, $04, $04, $00, $00
+; FRAME 7
+SPLAT_SPR_1_FRM_7
+  dta $00, $00, $00, $04, $04, $04, $10, $10, $f0, $f0, $e1, $f9, $f1, $70, $30, $30
+  dta $30, $30, $78, $71, $e1, $e1, $e0, $f0, $f0, $00, $00, $00, $04, $04, $04, $00
+
+.endl
 	
 	run game
