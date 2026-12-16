@@ -31,6 +31,7 @@ nmien	equ $d40e
 nmist	equ $d40f
 
 mypmbase	equ $0c00
+player_x	equ 88
 vram	equ $1000
 vram2	equ $1400
 code	equ $2000
@@ -41,6 +42,7 @@ player	equ $a100
 vbi_ptr	equ $a0
 dli_ptr	equ $a2
 w1	equ $a4 ;2bytes
+w2	equ $ac ;2bytes
 ynormal	equ $a6 ;y position (no matter whether player is jumping)
 ntsc	equ $a7 ;0=pal,1=ntsc
 ntsctimer	equ $a8 ;6th frame counter
@@ -282,37 +284,66 @@ select_latch	dta 0
 .endl
 	
 .proc	death_animation
-	mva #1 sizep0
+	mva #0 sizep0
 	sta sizep0+1
-	mva #84 hposp0
-	sta hposp0+1
+	mva #player_x-4 hposp0
+	mva #player_x+4 hposp0+1
 
-	; Double the 14 ink rows around the current center, keeping both PMs aligned.
 	lda ypos
-	sub #36
+	sub #45
 	tay
-	ldx #16
-@	lda pmg.plrdata2,x
+	ldx #46
+	lda #0
+x_clear
 	sta mypmbase,y
-	sta mypmbase+1,y
-	lda pmg.plrdata,x
 	sta mypmbase+$100,y
-	sta mypmbase+$101,y
 	iny
-	iny
-	inx
-	cpx #30
-	bne @-
+	dex
+	bne x_clear
 
-	pause 20
-	mva #3 sizep0
-	sta sizep0+1
-	mva #76 hposp0
-	sta hposp0+1
+	lda ypos
+	sub #29
+	sub #8
+	sta top_y
+	mva #0 frame_offset
+x_frame
+	ldx frame_offset
+	lda splat.frames,x
+	sta w1
+	lda splat.frames+1,x
+	sta w1+1
+	lda splat.frames+2,x
+	sta w2
+	lda splat.frames+3,x
+	sta w2+1
+
+	ldy #0
+	ldx top_y
+x_copy
+	lda (w1),y
+	sta mypmbase,x
+	lda (w2),y
+	sta mypmbase+$100,x
+	inx
+	iny
+	cpy #32
+	bne x_copy
+
+	lda frame_offset
+	add #4
+	sta frame_offset
+	cmp #32
+	beq x_animation_done
+	pause 2
+	jmp x_frame
+
+x_animation_done
 	pause 20
 	mva #0 hposp0
 	sta hposp0+1
 	rts
+top_y	dta 0
+frame_offset	dta 0
 .endp
 
 .proc	clicker
@@ -722,8 +753,8 @@ x_jump_done
 	mva #$00 colpm0+1
 	jmp x_colors_done
 x_splatter_colors
-	mva #$36 colpm0
-	mva #$d8 colpm0+1
+	mva #0 colpm0
+	sta colpm0+1
 x_colors_done
 	mva #01 prior
 	mva #>logofnt chbase
@@ -1400,7 +1431,7 @@ enable	dta 0
 	
 .local	pmg
 .proc	init
-	mva #88 hposp0
+	mva #player_x hposp0
 	sta hposp0+1
 	mva #0 sizep0
 	sta sizep0+1
@@ -1957,6 +1988,16 @@ SPLAT_SPR_1_FRM_6
 SPLAT_SPR_1_FRM_7
   dta $00, $00, $00, $04, $04, $04, $10, $10, $f0, $f0, $e1, $f9, $f1, $70, $30, $30
   dta $30, $30, $78, $71, $e1, $e1, $e0, $f0, $f0, $00, $00, $00, $04, $04, $04, $00
+
+frames
+  dta a(SPLAT_SPR_0_FRM_0), a(SPLAT_SPR_1_FRM_0)
+  dta a(SPLAT_SPR_0_FRM_1), a(SPLAT_SPR_1_FRM_1)
+  dta a(SPLAT_SPR_0_FRM_2), a(SPLAT_SPR_1_FRM_2)
+  dta a(SPLAT_SPR_0_FRM_3), a(SPLAT_SPR_1_FRM_3)
+  dta a(SPLAT_SPR_0_FRM_4), a(SPLAT_SPR_1_FRM_4)
+  dta a(SPLAT_SPR_0_FRM_5), a(SPLAT_SPR_1_FRM_5)
+  dta a(SPLAT_SPR_0_FRM_6), a(SPLAT_SPR_1_FRM_6)
+  dta a(SPLAT_SPR_0_FRM_7), a(SPLAT_SPR_1_FRM_7)
 
 .endl
 	
