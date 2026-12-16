@@ -38,6 +38,8 @@ code	equ $2000
 msx	equ $9000
 player	equ $a100
 
+unzx7.token	equ $6e
+unzx7.lenL	equ $6f
 ;variables
 vbi_ptr	equ $a0
 dli_ptr	equ $a2
@@ -735,15 +737,13 @@ x_fire_done
 	bne x_jump_done
 	mva #' ' txtbottom+12
 x_jump_done
-	mva #$00 colpf0 ;column color black
-	lda #$ce
-	sta colpf0+1
-	lda #$74
-	sta colpf0+2
-	lda 20
-	and #$03
-	add #$36 
-	sta colpf0+3 ;bad color red
+	mva cf0:#$00 colpf0 ;column color black
+	mva cf1:#$ce colpf0+1
+	mva cf2:#$74 colpf0+2
+	;lda 20
+	;and #$03
+	;add #$36 
+	mva cf3:#$36 colpf0+3 ;bad color red
 	lda #$02
 	sta colbk
 	lda death
@@ -783,31 +783,41 @@ gamedli	pha
 	sta wsync
 	mva #>gamefnt chbase
 	mva #32+1+12+16+1 dmactl ;normal
-	mva #$04 colpf0+4
+	mva cl0:#$04 colpf0+4
 	mwa #gamedli2 dli_ptr
 	pla
 	rti
 
-;2nd music call within game area	
-gamedli2	phr
-	mwa #gamedli3 dli_ptr
-	;mva #$1f colpf0+4
+.rept 13,#+1,#+2,#+3
+	ift :1 != 4
+gamedli:2	pha
+	sta wsync
+	mva cl:1:#$02 colpf0+4
+	mwa #gamedli:3 dli_ptr
+	pla
+	rti
+	els
+gamedli:2	phr
+	sta wsync
+	mva cl:1:#$02 colpf0+4
+	mwa #gamedli:3 dli_ptr
 	rmt.play
-	;mva #$04 colpf0+4
-	;mva #$14 colbk
 	plr
 	rti
+	eif
+.endr
+
 
 ;under game area
-gamedli3	phr
+gamedli15	phr
 	sta wsync
 	mva #32+1+12+16 dmactl ;narrow
 	mva #0 colpf0+4
-	mwa #gamedli4 dli_ptr
+	mwa #gamedli16 dli_ptr
 	plr
 	rti
 
-gamedli4	phr
+gamedli16	phr
 	mva #>logofnt chbase
 	plr
 	rti
@@ -815,18 +825,19 @@ gamedli4	phr
 	.align $100
 
 dl	dta $60,$70,$70,$70,$42,a(txttop),2
-	dta $70,$70,$70+$80
-	dta $f
-	dta $44+$10,a(vram)
+	dta $70,$70+$80
+	dta $f+$80
+	dta $70+$80
+	dta $44+$10+$80,a(vram)
 
-:6	dta $14
+:6	dta $14+$80
 	dta $94
-:4	dta $14
+:4	dta $14+$80
+	dta $70
 	dta $8f
 
 	dta $c4,a(txtbottom)
 	dta 2,2
-:5	dta 4
 	dta $41,a(dl)
 	
 txttop	ins 'gfx\bbb_logo.atrmap.dat' ;line export 0,0 - 0,0
@@ -904,7 +915,7 @@ x_level_configured
 	mva #7 move_level.phase
 
 	check_colision.init
-	
+	update_theme
 x2	
 	draw_column
 	mva #1 scroll_left.enable
@@ -927,6 +938,103 @@ repeat	dta 13
 	mwa playerptr checkpoint_pointer
 	mva #1 checkpoint_valid
 x0	rts
+.endp
+
+.proc	update_theme
+	;background colors
+	ldx level
+	lda theme_table,x
+:4	asl @
+	tax
+	ldy #0
+loop	mva color_ptr_lo,y pointer
+	mva color_ptr_hi,y pointer+1
+	lda theme_bg_colors,x
+	sta pointer:$ffff
+	inx
+	iny
+	cpy #14
+	bne loop
+	
+	;foreground colors
+	ldx level
+	lda theme_table,x
+:2	asl @
+	tax
+:4	mva theme_fg_colors+:1,x cf:1
+	
+	;columns&fonts
+	ldx level
+	lda theme_table,x
+	beq t0
+	cmp #1
+	beq t1
+	cmp #2
+	beq t2
+	jmp t3
+	
+.rept 4,#
+t:1
+	mwa #f:1 unzx7.zx7_input
+	mwa #gamefnt unzx7.zx7_output
+	unzx7
+	mwa #c:1 unzx7.zx7_input
+	mwa #draw_column.columndta unzx7.zx7_output
+	unzx7
+	rts
+.endr	
+	
+
+color_ptr_lo
+:14	dta l(cl:1)
+color_ptr_hi
+:14	dta h(cl:1)
+
+theme_table
+:7	dta 1,0,2,3
+
+theme_fg_colors	;foreground 4 colors
+	dta $00,$ce,$88,$58
+	dta $0e,$0a,$00,$de
+	dta $68,$64,$9e,$ee
+	dta $a4,$b8,$26,$0e
+
+theme_bg_colors	;background 14 colors (+2 to align)
+	dta 2
+:12	dta 4
+	dta 6
+:2	dta 0
+;---- ivory
+	dta $38
+:6	dta $36
+:4	dta $34
+:2	dta $32
+	dta $30
+:2	dta 0
+;---- prism	
+:2	dta $6c
+:5	dta $6a
+:4	dta $78
+:3	dta $76
+:2	dta 0
+;---- lantern
+	dta $6a
+	dta $7a
+:9	dta $8a
+	dta $9a
+	dta $aa
+	dta $ba
+:2	dta 0
+
+f0	ins "levels\bbb.fnt.zx7"
+f1	ins "levels\bbb_ivory.fnt.zx7"
+f2	ins "levels\bbb_prism.fnt.zx7"
+f3	ins "levels\bbb_lantern.fnt.zx7"
+	
+c0	ins "levels\bbb_columns.dat.zx7"
+c1	ins "levels\ivory_columns.dat.zx7"
+c2	ins "levels\prism_columns.dat.zx7"
+c3	ins "levels\lantern_columns.dat.zx7"
 .endp
 
 .proc	next_level
@@ -1830,43 +1938,7 @@ pointers
 .endr
 :10	dta a(lev1:1)
 :9	dta a(lev2:1)
-;lvl1	
-/*	dta c"     aaaaaaaaaasSbbbb()aaaaa"
-:255	dta c"a"
-:6	dta c"aaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaa"
-	dta c"     aaaaa()aaaIJKLMaaz"
-	*/
-/*	dta c"     aaaaaaaaaaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaa"
-	dta c"aaaaaaaaaaaaaaaaaaaabaaaaaaaaaabaaaaaaaaaaabaaaa"
-	dta c"aaaaabbbbbbbaaaaabbbbbbaaaaabbbbabbbbbaaaaaaaaaa"
-	dta c"aaaaaaaaaaabbbbbbbccccccdddddddcccccddddddcccccc"
-	dta c"bbbbbaaaaaaaaaaabaaaabaaaabbbaaaaabaaaaaaaaaaaaa"
-	dta c"aaaaaaa"
-lvl1_finish	dta c"                                         "
-lvl1_end
-lvl2	dta c"     aaaaaaaaaabbbbbbbAbbbbbbaaaaaAaaaaaAaAaAaaa"
-	dta c"aaabbbbbbbbbbBbbbbccccCccbbaaaaaaaaaaaaaaaaaaaaa"
-	dta c"aabbbcccdddcccbbbaaabbbcccdddcccbbaaaaaAaaaaaaaa"
-	dta c"aaabbbbbbAbBbbbAaaaaaaabbbbbbAbBbbbAbbbbbbbbbbbb"
-	dta c"aAaAaAaAaAaAaAaAaaaaabcdeeeeEeeeeddccbbaaaaaaaa"
-lvl2_finish	dta c" "
-	dta c"                                                "	
-lvl2_end
-lvl3	dta c"     aaaaaaaaaaaababababaAaaaabaaaaabaaaaababaaa"
-	dta c"aaabbbbbbabbbbbaaaaaaaabcdddccbbaAaaaAabccCcCcbb"
-	dta c"abBbcdeddccbbaaaAaAaAabcCcCcbbaabbbaaabbbaaababa"
-	dta c"bbbcbbbcbbbcCcccddCddCdCddCdCdccbbaaaaaaaaaaaaaa"
-	dta c"aaaaabbbcccBccBccbbaAaAaAaaa"
-lvl3_finish	dta c"                    "
-	dta c"                                                "	
-lvl3_end
 
-level_start_lo	dta <lvl1,<lvl2,<lvl3
-level_start_hi	dta >lvl1,>lvl2,>lvl3
-level_end_lo	dta <lvl1_end,<lvl2_end,<lvl3_end
-level_end_hi	dta >lvl1_end,>lvl2_end,>lvl3_end
-
-	*/
 .endl
 	
 .local	titlescreen
@@ -2000,5 +2072,57 @@ frames
   dta a(SPLAT_SPR_0_FRM_7), a(SPLAT_SPR_1_FRM_7)
 
 .endl
+
+;compressor: https://github.com/antoniovillena/zx7mini
+;http://xxl.atari.pl/zx7-decompressor/
+.proc	unzx7
+	lda #$80
+	sta token
+copyby	jsr GET_BYTE
+	jsr PUT_BYTE
+mainlo	jsr getbits
+	bcc copyby
+	lda #$01
+	sta lenL
+lenval	jsr getbits
+	rol lenL
+	bcs _ret	; koniec
+	jsr getbits
+	bcc lenval
+	jsr GET_BYTE
+	sta offsL
+	lda ZX7_OUTPUT
+	clc ; !!!! C=0
+	sbc offsL:#$ff
+	sta copysrc
+	lda ZX7_OUTPUT+1
+	sbc #$00
+	sta copysrc+1
+cop0	lda copysrc:$ffff
+	inw copysrc
+	jsr PUT_BYTE
+	dec lenL
+	bne cop0
+	jmp mainlo
+
+getbits	asl token	; bez c
+	bne _ret
+	jsr GET_BYTE
+	rol @	; c
+	sta token
+_ret	rts
+
+;token	dta 0	;moved to zero page
+;lenL	dta 0
+
+GET_BYTE	lda ZX7_INPUT:$ffff
+	inw ZX7_INPUT
+	rts
+
+PUT_BYTE	sta ZX7_OUTPUT:$ffff
+	inw ZX7_OUTPUT
+	rts
+.print "unzx7 length: ",*-unzx7
+.endp	
 	
 	run game
