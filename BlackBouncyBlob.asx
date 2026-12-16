@@ -50,8 +50,8 @@ dbgcount	equ $ab ;debug clicker counter
 ;levelptr	equ $ac ;current level column pointer
 ;levelend	equ $ae ;end of current level data
 prefill_columns	equ 14 ;18
-player_lag	equ 13
-platform_lag	equ 11
+player_lag	equ 15 ;phase 0: entry_col - 2*15 = VRAM column 14
+platform_lag	equ player_lag-2
 entry_col	equ 36+8
 
 
@@ -113,6 +113,8 @@ C_FIRE_INDICATOR	equ 20 ;visible VBI frames
 
 .local	game
 	mva #0 level
+	sta difficulty
+	sta checkpoint_valid
 start	
 	ift debug_hidetitle == 0
 	jsr titlescreen.main
@@ -127,9 +129,7 @@ start
 	mva #122+48 ynormal
 	init_floater 	;initialize floating platform
 	
-gstart	pmg.init
-	mva #255 control.do_jump ;wait for release before accepting a new start
-	mva #0 control.fire_buffer
+gstart	mva #0 control.fire_buffer
 	sta control.jump_grace
 	sta control.fire_indicator
 	sta control.jump_indicator
@@ -137,19 +137,8 @@ gstart	pmg.init
 	sta txtbottom+22
 	init_level
 	
-	ldx 20
-	dex
-x20	clicker
-	cpx 20
-	ift debug_hidetitle == 0
-	beq start ;jump to title screen after 5 seconds
-	eif
-	lda control.do_jump
-	cmp #1
-	bne x20
-	mva #255 control.do_jump ;255=wait for clicker release
-
-	rmt.init
+	jmp wait
+play	rmt.init
 	mva #0 control.fire_buffer
 	sta control.jump_grace
 	sta control.fire_indicator
@@ -223,7 +212,7 @@ rip	mva #32 repeat
 	sta pmg.draw_blob.jumpphase
 	sta pmg.draw_blob.jumptype
 	sta pmg.draw_blob.jumpnext
-	mva #122+40 ynormal
+	mva #122+48 ynormal
 	mva #1 rmt.stop
 			
 	lda #0
@@ -243,6 +232,40 @@ x90	dec repeat
 	jmp x90
 
 repeat	dta 0	
+
+.proc	wait
+	mva #255 control.do_jump
+	mva #0 select_latch
+	ldx 20
+	dex
+x_wait	clicker
+	lda consol
+	and #2
+	bne x_select_released
+	lda select_latch
+	bne x_select_done
+	mva #1 select_latch
+	lda difficulty
+	eor #1
+	sta difficulty
+	init_level
+	ldx 20
+	dex
+	jmp x_select_done
+x_select_released
+	mva #0 select_latch
+x_select_done
+	cpx 20
+	ift debug_hidetitle == 0
+	jeq game.start ;return to title screen after five seconds
+	eif
+	lda control.do_jump
+	cmp #1
+	bne x_wait
+	mva #255 control.do_jump
+	jmp game.play
+select_latch	dta 0
+.endp
 
 .endl
 	
@@ -315,6 +338,7 @@ x0	rts
 	mva #C_FIRE_INDICATOR jump_indicator
 	choose_jump
 	sta pmg.draw_blob.jumptype
+	mva pmg.draw_blob.next_drop pmg.draw_blob.drop
 	mva #0 fire_buffer
 	sta jump_grace
 x0	rts
@@ -327,316 +351,251 @@ jump_indicator	dta 0
 	
 
 .proc	update_whats_under
-	lda draw_column.levelptr
-	cmp index
-	bne x1
-	lda draw_column.levelptr+1
-	cmp index+1
-	jeq x0	;already updated
+	mwa draw_column.levelptr playerptr
+	sub16 #player_lag playerptr
+	lda playerptr+1
+	cmp level_begin+1
+	beq x_check_start_low
+	a_lt level_begin+1 x_clamp_start
+	jmp x_read_columns
+x_check_start_low
+	lda playerptr
+	a_lt level_begin x_clamp_start
+	jmp x_read_columns
+x_clamp_start
+	mwa level_begin playerptr
+x_read_columns
+	mwa playerptr w1
+	read_column
+	sta under
+	inw w1
+	read_column
+	sta under+1
+	inw w1
+	read_column
+	sta under+2
 
-x1	mwa draw_column.levelptr index
-	
-	; grow/drop detection
-	mwa draw_column.levelptr w1
-	sub16 #platform_lag w1
 	ldy #0
-	lda (w1),y
-	a_in #'s' #'v' x20 ;grow1
-	a_in #'S' #'V' x21 ;drop1
-	a_in #'w' #'y' x22 ;grow2
-	a_in #'W' #'Y' x23 ;drop2
-	
-	; continue
-x12	mwa draw_column.levelptr w1
-	sub16 #player_lag w1
-	
-	mva under underold ;keep 1 old height and under
-	mva height heightold
-	
-	ldy #0
-x13	lda (w1),y
-	sta under,y
-	a_in #'a' #'f' x2
-	a_in #'A' #'F' x3
-x10	iny
+x_height
+	lda under,y
+	cmp #$22
+	bcc x_static
+	cmp #$28
+	bcs x_static
+	moving_height
+	jmp x_store_height
+x_static
+	tax
+	lda surface_height,x
+x_store_height
+	sta height,y
+	iny
 	cpy #3
-	bne x13
+	bne x_height
 	rts
 
-x2	sub #'a'
-	sta height,y
-	jmp x10
-	
-x3	sub #'A'
-	sta height,y
-	jmp x10
-	
-x20	sub #'s'
-	ldx #3
-	bne x_redraw
-x21	sub #'S'-4
-	ldx #3
-	bne x_redraw
-x22	sub #'w'-5
-	ldx #1
-	bne x_redraw
-x23	sub #'W'-5
-	ldx #2
-x_redraw
-:5	asl @
-	sta w1 ;columndta is page-aligned
-	txa
-	add #>draw_column.columndta
-	sta w1+1
-	lda level_screen_col
-	sub #2*platform_lag
-	tax
-	draw_tiles
-	jmp x12
-	
-x0	rts
-	
-index	dta 0,0
+.proc	read_column
+	lda w1+1
+	cmp level_finish+1
+	beq x_same_page
+	a_ge level_finish+1 x_empty
+	jmp x_read
+x_same_page
+	lda w1
+	cmp level_finish
+	beq x_read
+	a_ge level_finish x_empty
+x_read	ldy #0
+	lda (w1),y
+	rts
+x_empty	lda #0
+	rts
+.endp
 
 .endp
 
-under	dta 0,0,0	;what kind is this column
-underold	dta 0
-height	dta 0,0,0 ;what height is this column
-heightold	dta 0
+under	dta 0,0,0
+height	dta 0,0,0
+playerptr	dta 0,0
 death	dta 0
+jump_origin_height	dta 0
+jump_active	dta 0
+
+; Final platform height for each source ID ($00-$29); moving IDs are
+; calculated by moving_height.
+surface_height
+	dta 0,1,2,3,4,1,2,3,4,1,1,1,1,2,2,3
+	dta 3,4,2,3,4,3,4,5,1,2,3,1,2,1,1,1
+	dta 2,1,3,3,3,3,1,1,3,4
+contact_push	dta 0,$33,$34,$35,$36,$36
+contact_release	dta 0,$37,$38,$39,$3a,$3a
 
 .proc	check_colision
 
-	;update_whats_under
-
+	lda death
+	jne x_done
 	lda pmg.draw_blob.jumpphase
-	cmp #0
+	cmp lastphase
+	jeq x_done
+	sta lastphase
+	update_whats_under
+	check_ceiling
+	lda pmg.draw_blob.jumpphase
 	jeq x_push
 	cmp #2
-	jeq x_green
-	cmp #4
-	jeq x_splat ;death?
-	cmp #6
-	jeq x_splatl ;long jump splat
+	jeq x_release
 	cmp #7
-	jeq x_jmpdec ;decide jump type
-	rts
-	
-
-;only for long jump	
-x_splatl	;check if bumped into higher column
-	ldx lastphase
-	cpx #6	;was handled already
-	jeq x0
-	;check what kind of column is under player
-	sta lastphase
+	jeq x_decide
+	cmp #4
+	bne x_done
+	lda jump_active
+	beq x_done
 	lda pmg.draw_blob.jumptype
-	cmp #C_JLONG	;long jump 
-	beq x20
+	cmp #C_JLONG
+	beq x_middle
+	cmp #C_JLONGD
+	bne x_done
+x_middle
+	; At the apex the cursor is on the skipped column, not the landing.
+	lda jump_origin_height
+	a_lt height x_dead
 	rts
 
-x20	lda underold
-	a_lt under+1 x21
-	rts
-x21	mva #1 death
-	rts
-
-	
-x_splat	;check if bumped into higher column
-	ldx lastphase
-	cpx #4	;was handled already
-	jeq x0
-	;check what kind of column is under player
-	sta lastphase
-	lda pmg.draw_blob.jumptype
-	cmp #C_JLONG	;long jump - no bad colision possible
-	beq x10
-	cmp #C_JLONGD	;long jump + down
-	beq x10
-	
+x_push
 	lda under
-	a_in #'a' #'f' x14
-	rts
-x14	lda under+1
-	a_in #'a' #'f' x15
-	rts	;animated markers are not normal-column heights
-x15	lda under+1
-	cmp under
-	beq x10 ;same column in front
-	a_ge under x16	
-x10	rts
-x16	lda pmg.draw_blob.jumptype
-	cmp #C_JHIGH
-	beq x10	;if high jump -> ok
-	mva #1 death
-	rts
-
-x_green	;jumped off the normal column
-	ldx lastphase
-	cpx #2	;was handled already
-	jeq x0	
-	sta lastphase
-	;check what kind of column is under player
-	lda under
-	a_in #'a' #'f' x4
-	;todo: handle other stuff
-	rts
-x4	ldx pmg.draw_blob.jumptype
-	cpx #C_JLONG
-	beq x7
-	cpx #C_JLONGD
-	bne x6
-	
-x7	tax
-	dew ptr1	;dew uses accumulator
-	dew ptr2
-	txa
-	
-x6	sub #'a'
-	bne x5
-	
-	mva #$6a ptr1v ;greens on higher columns
-	mva #$6b ptr2v
-	jmp x3 
-	
-x5	mva #$74 ptr1v ;greens on low columns
-	mva #$75 ptr2v
-	jmp x3
-	
-x_push	;just touched (jumped on) the column
-	ldx lastphase
-	cpx #0	;was handled already
-	beq x0	
-	sta lastphase
-	;check what kind of column is under player
-	lda under
-	cmp #' '
-	beq x31	;next level
-	a_in #'a' #'f' x1 ;normal column
-	a_in #'A' #'F' x30 ;red spike column
-	rts
-x30	mva #1 death
-	rts
-x31	next_level
-	rts
-		
-x1	;normal column=> green
-	lda under
-	sub #'a'
+	cmp #$1e
+	jeq x_finish
+	cmp #$21
+	beq x_dead
+	a_in #5 #8 x_dead
+	lda height
+	jeq x_dead
 	tax
-	mva coltops1,x ptr1
-	sta ptr2
-	mva coltops2,x ptr1+1
-	sta ptr2+1
-	inw ptr2	
-	
-	cpx #0
-	beq x2
-	
-	mva #$76 ptr1v ;greens on higher columns
-	mva #$77 ptr2v
-	jmp x3 
-	
-x2	mva #$72 ptr1v ;greens on low columns
-	mva #$73 ptr2v
-	;jmp x3
-	
-	
-x3	mva #$72 vram+9*48+10
-ptr1v	equ *-4
-ptr1	equ *-2
-	mva #$73 vram+9*48+11
-ptr2v	equ *-4
-ptr2	equ *-2
-
-x0	rts
-
-.proc	init
-	ldx #0
-	mva coltops1,x ptr1
-	sta ptr2
-	mva coltops2,x ptr1+1
-	sta ptr2+1
-	inw ptr2
-	mva #$72 ptr1v ;greens on low columns
-	mva #$73 ptr2v	
+	lda checkpoint_y-1,x
+	cmp ynormal
+	bne x_dead
+	mva #0 jump_active
+	lda #0
+	contact_graphics
+	lda under
+	cmp #$1f
+	jeq x_checkpoint
+	cmp #$20
+	jeq x_checkpoint
+	cmp #$28
+	jeq x_checkpoint
+	cmp #$29
+	jeq x_checkpoint
 	rts
-.endp
-
-.proc	next_level
-	progress_complete
-	inc level
-	lda level
-	a_lt #3 x1
-	mva #0 level
-:3	dec txtbottom+8
-x1	inc txtbottom+8
-	mva #2 death
+x_checkpoint
+	jmp save_checkpoint
+x_finish
+	next_level
+	rts
+x_dead
+	mva #1 death
+x_done
 	rts
 
-	 
-.endp
+x_release
+	lda jump_origin_height
+	beq x_done
+	mva #1 jump_active
+	jmp contact_graphics
 
-x_jmpdec	;decide what kind of jump to do
-	ldx lastphase
-	cpx #7
-	jeq x0
-	
-	sta lastphase
+x_decide
 	lda control.fire_buffer
-	beq x_jump_not_accepted
-x_jump_accepted
+	jeq x_choose
 	mva #'!' txtbottom+22
 	mva #C_FIRE_INDICATOR control.jump_indicator
-x_jump_not_accepted
+x_choose
 	choose_jump
 	sta pmg.draw_blob.jumpnext
 	mva #0 control.fire_buffer
-	rts	
+	rts
+
+.proc	contact_graphics
+	bne x_release_art
+	ldx height
+	stx jump_origin_height
+	lda contact_push,x
+	bne x_draw
+x_release_art
+	ldx jump_origin_height
+	lda contact_release,x
+x_draw
+	tax
+	draw_column.lookup
+	lda level_screen_col
+	sub #2*player_lag
+	tax
+	lda under
+	a_in #$1d #$20 x_marker
+	a_ge #$28 x_marker
+	jmp draw_column.draw_overlay
+x_marker
+	jmp draw_tiles
+.endp
+
+.proc	check_ceiling
+	lda under
+	cmp #$21
+	bne @+
+	lda #$0b
+@	a_lt #$09 x_done
+	a_ge #$12 x_done
+	tax
+	; The first solid blob scanline is ypos-29. Each spike ends
+	; two scanlines into its second tile (PMG row zero starts at 79).
+	lda ypos
+	sub #29
+	a_ge below_tip-$09,x x_done
+	mva #1 death
+x_done
+	rts
+below_tip	dta 90,106,122,138,106,122,90,106,90
+.endp
+
+.proc	init
+	mva #9 lastphase
+	mva #0 jump_active
+	sta jump_origin_height
+	rts
+.endp
 
 lastphase	dta 9
-;coltops1	dta <[vram+9*40+10], <[vram+7*40+10], <[vram+5*40+10]
-
-coltops1
-.rept	5,#
-	dta <[vram+(13-:1*2)*48+10]
-.endr
-
-coltops2
-.rept	5,#
-	dta >[vram+(13-:1*2)*48+10]
-.endr
-;coltops2	dta >[vram+9*40+10], >[vram+7*40+10], >[vram+5*40+10]
-
 .endp
 
 .proc	choose_jump
+	mva #0 pmg.draw_blob.next_drop
 	lda control.fire_buffer
-	beq x01
-x_pressed
-	lda height
-	a_lt height+1 x04
-	cmp height+2
-	beq x05
-	a_lt height+2 x05
+	beq x_short
+	lda height+1
+	a_lt height x_long
+	beq x_long
+	lda #C_JHIGH
+	rts
+x_long	lda height
+	sub height+2
+	bcc x_flat
+	beq x_flat
+	a_ge #5 x_flat
+	sta pmg.draw_blob.next_drop
 	lda #C_JLONGD
 	rts
-
-x01	lda height
-	cmp height+1
-	beq x02
-	a_lt height+1 x02
+x_flat
+	lda #C_JLONG
+	rts
+x_short	lda height
+	sub height+1
+	bcc x_normal
+	beq x_normal
+	a_ge #3 x_normal
+	sta pmg.draw_blob.next_drop
 	lda #C_JDOWN
 	rts
-
-x02	lda #C_JNORM
-	rts
-
-x04	lda #C_JHIGH
-	rts
-
-x05	lda #C_JLONG
+x_normal
+	lda #C_JNORM
 	rts
 .endp
 	
@@ -664,16 +623,15 @@ x_fire_done
 	mva #' ' txtbottom+22
 x_jump_done
 	mva #$00 colpf0 ;column color black
-	ldx level
-	lda level_color1,x
+	lda #$ce
 	sta colpf0+1
-	lda level_color2,x
+	lda #$74
 	sta colpf0+2
 	lda 20
 	and #$03
 	add #$36 
 	sta colpf0+3 ;bad color red
-	lda level_background,x
+	lda #$02
 	sta colbk
 	lda death
 	cmp #1
@@ -759,7 +717,7 @@ dl	dta $60,$70,$70,$70,$42,a(txttop),2
 	dta $41,a(dl)
 	
 txttop	ins 'gfx\bbb_logo.atrmap.dat' ;line export 0,0 - 0,0
-txtbottom dta d' LEVEL: 1 FIRE:  JUMP:'
+txtbottom dta d' LEVEL:01 FIRE:  JUMP:'
 :10	dta d' '
 txtprogress_top
 	:12 dta 76
@@ -776,16 +734,61 @@ txtprogress_bottom
 	lda level
 	asl @
 	tax
-	mwa leveldata.pointers,x draw_column.levelptr
+	mwa leveldata.pointers,x level_begin
+	mwa level_begin w1
+	ldy #0
+	lda (w1),y
+	bne x_level_loaded
+	iny
+	lda (w1),y
+	cmp #$1d
+	bne x_level_loaded
+	inw level_begin
+x_level_loaded
+	mwa level_begin draw_column.levelptr
+	mwa level_begin progress_target
+	mva #122+48 ynormal
+	lda difficulty
+	bne x_level_start
+	lda checkpoint_valid
+	beq x_level_start
+	lda checkpoint_height
+	a_lt #1 x_level_start
+	a_ge #6 x_level_start
+	sub #1
+	tax
+	lda checkpoint_y,x
+	sta ynormal
+	mwa checkpoint_pointer progress_target
+	mwa checkpoint_pointer draw_column.levelptr
+	lda draw_column.levelptr+1
+	cmp level_begin+1
+	bcc x_checkpoint_start
+	bne x_checkpoint_ready
+	lda draw_column.levelptr
+	cmp level_begin
+	bcc x_checkpoint_start
+x_checkpoint_ready
+	jmp x_level_configured
+x_checkpoint_start
+	mva #122+48 ynormal
+	mwa level_begin progress_target
+x_level_start
+	mwa level_begin draw_column.levelptr
+x_level_configured
+	mva #0 scroll_left_soft.hsc
+	sta hscrol
+	sta pmg.draw_blob.jumpphase
+	pmg.init
+	update_level_display
+	update_difficulty_display
 	progress_reset
 	update_progress_display
 	mva #0 death
-	mva #$ff update_whats_under.index
-	sta update_whats_under.index+1
 	mva #prefill_columns repeat
 	mva #entry_col level_screen_col
 	mva #7 move_level.phase
-	
+
 	check_colision.init
 	
 x2	
@@ -802,6 +805,65 @@ x2
 repeat	dta 13
 .endp
 
+.proc	save_checkpoint
+	lda height
+	a_lt #1 x0
+	a_ge #6 x0
+	sta checkpoint_height
+	mwa playerptr checkpoint_pointer
+	mva #1 checkpoint_valid
+x0	rts
+.endp
+
+.proc	next_level
+	progress_complete
+	inc level
+	lda level
+	a_lt #28 x_level_ready
+	mva #0 level
+x_level_ready
+	mva #0 checkpoint_valid
+	update_level_display
+	mva #2 death
+	rts
+.endp
+
+.proc	update_level_display
+	lda level
+	add #1
+	ldx #0
+x_level_tens
+	a_lt #10 x_level_units
+	sub #10
+	inx
+	jmp x_level_tens
+x_level_units
+	tay
+	txa
+	add #"0"
+	sta txtbottom+7
+	tya
+	add #"0"
+	sta txtbottom+8
+	rts
+.endp
+
+.proc	update_difficulty_display
+	lda difficulty
+	bne x_hard
+	mva #"E" txtbottom+24
+	mva #"A" txtbottom+25
+	mva #"S" txtbottom+26
+	mva #"Y" txtbottom+27
+	rts
+x_hard
+	mva #"H" txtbottom+24
+	mva #"A" txtbottom+25
+	mva #"R" txtbottom+26
+	mva #"D" txtbottom+27
+	rts
+.endp
+
 .proc	move_level
 	lda phase
 	cmp #7
@@ -814,6 +876,13 @@ x1	scroll_left
 	
 	dec phase
 	bmi x4
+	cmp #6
+	beq x_approach
+	cmp #2
+	bne x_done
+x_approach
+	animate_approach
+x_done
 	rts
 	
 x2	draw_column
@@ -841,21 +910,50 @@ level_screen_col	dta entry_col
 	mva #0 progress_fraction
 	sta progress_fraction+1
 	sta progress_percent
+	sta progress_length
 	sta progress_length+1
 	
-	mwa draw_column.levelptr w1
+	mwa level_begin w1
 	ldy #0
-@	lda (w1),y
+x_scan	lda (w1),y
 	cmp #$1e	;end of the level
-	beq endfound
+	beq x_finish
 	iny
-	bne @-
+	bne x_scan
 	;increase page length
-	inc progress_length+1
 	inc w1+1
-	jmp @-
+	jmp x_scan
 
-endfound	sty progress_length
+x_finish	mwa w1 level_finish
+	tya
+	add level_finish
+	sta level_finish
+	lda level_finish+1
+	adc #0
+	sta level_finish+1
+	lda level_finish
+	sec
+	sbc level_begin
+	sta progress_length
+	lda level_finish+1
+	sbc level_begin+1
+	sta progress_length+1
+
+	mwa level_begin progress_scan
+x_progress_init
+	lda progress_scan+1
+	cmp progress_target+1
+	bcc x_progress_step
+	bne x_progress_done
+	lda progress_scan
+	cmp progress_target
+	bcc x_progress_step
+	beq x_progress_done
+x_progress_step
+	progress_step
+	inw progress_scan
+	jmp x_progress_init
+x_progress_done
 	rts
 .endp
 
@@ -961,6 +1059,10 @@ x_digits
 
 progress_fraction	dta 0,0
 progress_length	dta 0,0
+progress_scan	dta 0,0
+level_begin	dta 0,0
+level_finish	dta 0,0
+progress_target	dta 0,0
 progress_percent	dta 0
 progress_hundreds	dta 0
 progress_tens	dta 0
@@ -969,11 +1071,11 @@ progress_top_left	dta 32,36,40,44,48,52,56,60,64,68,72
 progress_top_right	dta 33,37,41,45,49,53,57,61,65,69,73
 progress_bottom_left	dta 34,38,42,46,50,54,58,62,66,70,74
 progress_bottom_right	dta 35,39,43,47,51,55,59,63,67,71,75
-start_offset	equ prefill_columns-player_lag
-; Mode 2 HUD ink uses PF1 luminance against PF2, so keep them distinct.
-level_color1	dta $ce,$de,$ae
-level_color2	dta $74,$94,$54
-level_background	dta $02,$04,$06
+checkpoint_pointer	dta 0,0
+checkpoint_height	dta 0
+checkpoint_valid	dta 0
+difficulty	dta 0
+checkpoint_y	dta 170,154,138,122,106
 
 mul24_lo
 :8*16	dta l(24*:1)
@@ -981,85 +1083,51 @@ mul24_hi
 :8*16	dta h(24*:1)
 	
 .proc	draw_column
-	ldx levelptr:$ffff
-	lda >columndta
+	mwa levelptr w1
+	update_whats_under.read_column
+	tax
+	lookup
+	ldx level_screen_col
+	jmp draw_tiles
+levelptr	dta 0,0
+
+.proc	lookup
+	lda #>columndta
 	add mul24_hi,x
 	sta w1+1
-	lda <columndta
+	lda #<columndta
 	add mul24_lo,x
 	sta w1
 	lda w1+1
 	adc #0
 	sta w1+1
-	;w1 contains column data to draw
-/*	
-	a_in #'a' #'e' norm
-	a_in #'A' #'E' red
-	a_in #'I' #'M' red2
-	a_in #'s' #'v' grow
-	a_in #'w' #'y' grow2
-	a_in #'S' #'V' drop
-	a_in #'W' #'Y' drop2
-	a_in #'(' #')' move
-	cmp #'z'
-	beq finish
-	;empty column
-	mwa #columndta+16*62 w1
-	jmp x4
-	
-norm	sub #'a'
-x2
-:5	asl @
-	add #<columndta
-	bcc x1
-	inc w1+1	
-x1	sta w1
-	jmp x4
+	rts
+.endp
 
-red	sub #'A'
-	inc w1+1
-	jmp x2
-
-red2	sub #'I'
-	inc w1+1
-	inc w1+1
-	jmp x2
-	
-grow	sub #'s'
-	;inc w1+1 ;only for visuals
-	;inc w1+1
-	;inc w1+1
-	jmp x2
-	
-grow2	sub #'w'
-	;inc w1+1
-	;inc w1+1
-	;inc w1+1
-	;inc w1+1
-	jmp x2
-	
-drop	sub #'S'-1
-	;inc w1+1
-	;inc w1+1
-	;inc w1+1
-	jmp x2
-	
-drop2	sub #'W'-2
-	;inc w1+1
-	;inc w1+1
-	;inc w1+1
-	;inc w1+1
-	jmp x2
-
-move	sub #'('
-	add #5
-	jmp x2
-	
-finish	lda #7
-	jmp x2
-*/
-x4	ldx level_screen_col
-	jmp draw_tiles
+.proc	draw_overlay
+	; Preserve the ceiling and any spikes below a moving surface.
+	; Height five reuses height four's cap two tile rows higher.
+	lda jump_origin_height
+.rept	5,#+1
+	cmp #:1
+	bne @+
+	ift :1 == 5
+	ldy #3
+	els
+	ldy #11-2*:1
+	eif
+	lda (w1),y
+	sta vram+48*(11-2*:1),x
+	tya
+	add #12
+	tay
+	lda (w1),y
+	sta vram+48*(11-2*:1)+1,x
+	rts
+@
+.endr
+	rts
+.endp
 	
 	.align $100
 	; column data - bbb2.atrmap column export 0,0 -> 3,0
@@ -1149,7 +1217,13 @@ x1	sta mypmbase,x
 x22	add normjump,x
 	jmp x21
 	
-x23	add falljump,x
+x23	lda drop
+	sub #1
+:3	asl @
+	ora jumpphase
+	tax
+	lda ynormal
+	add falljump,x
 	jmp x21
 	
 x20	add bigjump,x
@@ -1171,6 +1245,7 @@ x1	lda plrdata,x
 	mva ypos ynormal	;update ynormal with result of jump
 	mva #0 jumpphase
 	mva jumpnext jumptype
+	mva next_drop drop
 	mva #0 jumpnext
 	mva #C_LATE_GRACE control.jump_grace
 x0	rts
@@ -1183,6 +1258,11 @@ bigjump	;dta -8,-4,-4,-2,-1,0,1,2
 	
 falljump	;dta -2,-1,0,1,2,4,4,8
 	dta -2,-3,-3,-2,0,4,8,16
+	dta -2,-3,-2,0,5,12,21,32
+	dta -2,-3,-1,3,10,20,33,48
+	dta -2,-2,1,8,18,31,47,64
+drop	dta 0
+next_drop	dta 0
 jumpphase	dta 0
 jumptype	dta 0	;0=normal,1=long,2=high(big)
 jumpnext	dta 0
@@ -1250,9 +1330,99 @@ sys_ntsc	mva #1 ntsc
 ;initialize floating platform to starting position
 .proc	init_floater
 	mva #1 redraw_floater.flag
+	mva #0 redraw_floater.index
 	mva #-1 move_floater.anim
 	redraw_floater
 	rts
+.endp
+
+; Draw the changing columns as their landing point approaches.
+.proc	animate_approach
+	lda move_level.phase
+	cmp #6
+	beq x_half_step
+	cmp #2
+	jne x0
+	mva #1 approach_distance
+	jmp x_read
+x_half_step
+	mva #2 approach_distance
+x_read
+	mwa draw_column.levelptr w1
+	sub16 #player_lag w1
+	add16 approach_distance w1
+	lda w1+1
+	cmp level_begin+1
+	a_lt level_begin+1 x0
+	bne x_begin_ok
+	lda w1
+	a_lt level_begin x0
+x_begin_ok
+	update_whats_under.read_column
+	a_lt #$12 x0
+	a_ge #$1d x0
+	sta approach_id
+	tax
+	lda surface_height,x
+	beq x0
+	asl @
+	add #$28
+	sta approach_glyph
+	lda move_level.phase
+	cmp #6
+	bne x_draw
+	lda approach_glyph
+	cmp #$2a
+	beq x_draw
+	dec approach_glyph
+x_draw
+	ldx approach_glyph
+	draw_column.lookup
+	lda level_screen_col
+	sub #2*player_lag
+	sta approach_screen
+	lda approach_distance
+	asl @
+	add approach_screen
+	tax
+	draw_tiles
+
+x0	rts
+
+approach_screen	dta 0
+approach_distance dta 0
+approach_id	dta 0
+approach_glyph	dta 0
+.endp
+
+; Return the active support height only while this side is occupied.
+.proc	moving_height
+	a_lt #$22 x0
+	a_ge #$28 x0
+	sta moving_id
+	sub #$22
+	tax
+	txa
+	and #1
+	bne x_forward
+	lda #8
+	sub redraw_floater.index
+	jmp x_check_side
+x_forward
+	lda redraw_floater.index
+x_check_side
+	cmp moving_side,x
+	bne x0
+	ldx moving_id
+	lda surface_height,x
+	rts
+
+x0	lda #0
+	rts
+
+moving_id	dta 0
+; Mirrored surface pairs occupy opposite oscillator endpoints.
+moving_side	dta 0,8,8,0,8,0
 .endp
 
 ;move floating platform (its index)
@@ -1292,11 +1462,20 @@ sequence
 	tax
 	mva addrs,x ptr1
 	mva addrs+1,x ptr1+1
+	lda #8
+	sub index
+	asl @
+	tax
+	mva addrs,x ptr2
+	mva addrs+1,x ptr2+1
 	
 	ldx #31
 x1	lda $ffff,x
 ptr1	equ *-2
 	sta gamefnt+$7a*8,x
+	lda $ffff,x
+ptr2	equ *-2
+	sta gamefnt+$58*8,x
 	dex
 	bpl x1
 

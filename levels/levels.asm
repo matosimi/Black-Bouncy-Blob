@@ -434,3 +434,8 @@ COLUMN_DICT:
 	.HE 04 09 00 00 00 00 00 00 ; $27 (39) composite_2_spike_tip_up_moving_horiz
 	.HE 00 01 01 16 00 00 00 00 ; $28 (40) composite_3_platform_platform_checkpoint_platform
 	.HE 00 01 01 01 16 00 00 00 ; $29 (41) composite_4_platform_platform_platform_checkpoint_platform
+
+;additional columns defined in the bbb_columns.dat:
+; $2A..$32 columns from min height to max height (for growing/shrinking animation)
+; $33..$36 columns height 0,2,4,6 when player touches them from the top (jumps on them)
+; $37..$3A columns height 0,2,4,6 when player leaves them (jumps off the column)
