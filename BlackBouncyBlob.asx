@@ -65,7 +65,7 @@ debug_hidetitle = 1
 debug_slowmo = 1 ;0 ;set to 1 for normal speed; timing windows scale with it
 
 .ifndef debug_start_level
-debug_start_level = 1 ;level to start from when debugging (1-28)
+debug_start_level = 10 ;level to start from when debugging (1-28)
 .endif
 
 	org code
@@ -117,12 +117,13 @@ C_JDOWN	equ 3
 C_JLONGD	equ 4	;long and down at the same time
 C_INPUT_BUFFER	equ 9*C_PAUSE ;VBI ticks: eight bounce phases plus one phase of margin
 C_LATE_GRACE	equ 4*debug_slowmo ;VBI ticks from contact, eligible only in phase 0
-C_FIRE_INDICATOR	equ 20 ;visible VBI frames
+
 C_FINISH_BOUNCES	equ 5
 
 .local	game
 	mva #debug_start_level-1 level
-	sta difficulty
+	sta furthest_level
+	mva #0 difficulty
 	sta checkpoint_valid
 	mva #1 rmt.stop
 	mva #0 music_pending
@@ -142,10 +143,6 @@ start
 	
 gstart	mva #0 control.fire_buffer
 	sta control.jump_grace
-	sta control.fire_indicator
-	sta control.jump_indicator
-	mva #' ' txtbottom+8
-	sta txtbottom+12
 	init_level
 	
 	jmp wait
@@ -153,10 +150,6 @@ play	mva #1 music_pending
 	increment_level_attempt
 	mva #0 control.fire_buffer
 	sta control.jump_grace
-	sta control.fire_indicator
-	sta control.jump_indicator
-	mva #' ' txtbottom+8
-	sta txtbottom+12
 	pause 2
 	
 x1	lda pmg.draw_blob.jumptype
@@ -252,6 +245,7 @@ repeat	dta 0
 .proc	wait
 	mva #255 control.do_jump
 	mva #0 select_latch
+	sta level_browse_latch
 	ldx 20
 	dex
 x_wait	clicker
@@ -261,26 +255,62 @@ x_wait	clicker
 	lda select_latch
 	bne x_select_done
 	mva #1 select_latch
+	mva #1 level_browse_latch
 	lda difficulty
 	eor #1
 	sta difficulty
+	clear_game_vram
 	init_level
 	ldx 20
 	dex
-	jmp x_select_done
+	jmp x_browse_done
 x_select_released
 	mva #0 select_latch
 x_select_done
+	lda porta
+	and #$03
+	cmp #$03
+	bne x_browse_pressed
+	mva #0 level_browse_latch
+	jmp x_browse_done
+x_browse_pressed
+	lda level_browse_latch
+	bne x_browse_done
+	mva #1 level_browse_latch
+	lda porta
+	and #$03
+	cmp #$02
+	beq x_browse_older
+	cmp #$01
+	beq x_browse_newer
+	jmp x_browse_done
+x_browse_older
+	lda level
+	beq x_browse_done
+	dec level
+	jmp x_browse_changed
+x_browse_newer
+	lda level
+	cmp furthest_level
+	bcs x_browse_done
+	inc level
+x_browse_changed
+	clear_game_vram
+	init_level
+	ldx 20
+	dex
+x_browse_done
 	cpx 20
 	ift debug_hidetitle == 0
 	jeq game.start ;return to title screen after five seconds
 	eif
 	lda control.do_jump
 	cmp #1
-	bne x_wait
+	jne x_wait
 	mva #255 control.do_jump
 	jmp game.play
 select_latch	dta 0
+level_browse_latch	dta 0
 .endp
 
 .endl
@@ -367,8 +397,6 @@ x10	lda control.do_jump
 	cmp #$1e
 	beq x0
 	mva #C_INPUT_BUFFER control.fire_buffer
-	mva #'!' txtbottom+8
-	mva #C_FIRE_INDICATOR control.fire_indicator
 	inc dbgcount
 x0	rts
 	
@@ -389,8 +417,6 @@ x0	rts
 	beq x0
 	lda fire_buffer
 	beq x0
-	mva #'!' txtbottom+12
-	mva #C_FIRE_INDICATOR jump_indicator
 	choose_jump
 	sta pmg.draw_blob.jumptype
 	mva pmg.draw_blob.next_drop pmg.draw_blob.drop
@@ -403,8 +429,6 @@ x0	rts
 do_jump	dta 0
 fire_buffer	dta 0
 jump_grace	dta 0
-fire_indicator	dta 0
-jump_indicator	dta 0
 .endp
 	
 
@@ -477,6 +501,7 @@ height	dta 0,0,0
 playerptr	dta 0,0
 death	dta 0
 music_pending	dta 0
+char_animations_paused	dta 0
 finish_mode	dta 0
 finish_jumps	dta 0
 jump_origin_height	dta 0
@@ -596,8 +621,6 @@ x_decide
 	beq x_ignore_fire
 	lda control.fire_buffer
 	jeq x_choose
-	mva #'!' txtbottom+12
-	mva #C_FIRE_INDICATOR control.jump_indicator
 x_choose
 	choose_jump
 	sta pmg.draw_blob.jumpnext
@@ -642,10 +665,16 @@ x_draw
 	sub #2*player_lag
 	tax
 	lda under
-	a_in #$1d #$20 x_marker
-	a_ge #$28 x_marker
-	jmp draw_column.draw_overlay
-x_marker
+	cmp #$1f
+	beq x_full_column
+	cmp #$20
+	beq x_full_column
+	cmp #$28
+	beq x_full_column
+	cmp #$29
+	beq x_full_column
+	jmp draw_column.draw_ground
+x_full_column
 	jmp draw_tiles
 .endp
 
@@ -725,21 +754,18 @@ x_input_grace
 	beq x_input_done
 	dec control.jump_grace
 x_input_done
-	lda control.fire_indicator
-	beq x_fire_done
-	dec control.fire_indicator
-	bne x_fire_done
-	mva #' ' txtbottom+8
-x_fire_done
-	lda control.jump_indicator
-	beq x_jump_done
-	dec control.jump_indicator
-	bne x_jump_done
-	mva #' ' txtbottom+12
-x_jump_done
-	mva cf0:#$00 colpf0 ;column color black
-	mva cf1:#$ce colpf0+1
-	mva cf2:#$74 colpf0+2
+
+;logo initial colors
+c0	lda #$00
+	sta colpf0+4
+c1	lda #$78
+	sta colpf0
+c2	lda #$50
+	sta colpf0+1
+c3	lda #$9A
+	sta colpf0+2
+
+	
 	;lda 20
 	;and #$03
 	;add #$36 
@@ -761,9 +787,12 @@ x_colors_done
 	mva #$0f colpf0+4
 	rmt.play
 	mva #$00 colpf0+4
-	mwa #gamedli dli_ptr
+	mwa #logodli dli_ptr
+	lda char_animations_paused
+	bne x_char_animations_done
 	move_floater
 	redraw_floater
+x_char_animations_done
 	/*lda 20
 	and #$03
 	bne x0
@@ -778,12 +807,100 @@ x_colors_done
 x0	plr
 	rti
 
+;logoarea
+.local	logodli
+	pha
+	txa
+	pha
+	sta wsync		;line=0
+	sta wsync		;line=1
+	sta wsync		;line=2
+	sta wsync		;line=3
+	sta wsync		;line=4
+	sta wsync		;line=5
+c5	lda #$68
+c6	ldx #$6C
+	sta wsync		;line=6
+	sta color0
+	stx color2
+	sta wsync		;line=7
+	sta wsync		;line=8
+c7	lda #$78
+c8	ldx #$7C
+	sta wsync		;line=9
+	sta color0
+	stx color2
+	sta wsync		;line=10
+c9	lda #$7A
+	sta wsync		;line=11
+	sta color0
+c10	lda #$8A
+c11	ldx #$8E
+	sta wsync		;line=12
+	sta color0
+	stx color2
+	sta wsync		;line=13
+c12	lda #$8C
+	sta wsync		;line=14
+	sta color2
+c13	lda #$8C
+c14	ldx #$9A
+	sta wsync		;line=15
+	sta color0
+	stx color2
+	sta wsync		;line=16
+c15	lda #$8A
+c16	ldx #$8C
+	sta wsync		;line=17
+	sta color0
+	stx color2
+c17	lda #$8E
+	sta wsync		;line=18
+	sta color2
+	sta wsync		;line=19
+c18	lda #$7A
+c19	ldx #$7C
+	sta wsync		;line=20
+	sta color0
+	stx color2
+c20	lda #$78
+	sta wsync		;line=21
+	sta color0
+	sta wsync		;line=22
+c21	lda #$68
+c22	ldx #$6C
+	sta wsync		;line=23
+	sta color0
+	stx color2
+	sta wsync		;line=24
+c23	lda #$78
+	sta wsync		;line=25
+	sta color0
+c24	lda #$9A
+	sta wsync		;line=26
+	sta color2
+	pla
+	tax
+	mwa #gamedli dli_ptr
+	pla
+	rti
+	
+color0	equ colpf0
+color1	equ colpf0+1
+color2	equ colpf0+2
+color3	equ colpf0+3
+colbak	equ colpf0+4
+.endl
+
 ;game area	
 gamedli	pha
 	sta wsync
 	mva #>gamefnt chbase
 	mva #32+1+12+16+1 dmactl ;normal
 	mva cl0:#$04 colpf0+4
+	mva cf0:#$00 colpf0 ;column color black
+	mva cf1:#$ce colpf0+1
+	mva cf2:#$74 colpf0+2
 	mwa #gamedli2 dli_ptr
 	pla
 	rti
@@ -792,6 +909,7 @@ gamedli	pha
 	ift :1 != 4
 gamedli:2	pha
 	sta wsync
+	nop
 	mva cl:1:#$02 colpf0+4
 	mwa #gamedli:3 dli_ptr
 	pla
@@ -809,48 +927,69 @@ gamedli:2	phr
 
 
 ;under game area
-gamedli15	phr
+gamedli15	pha
 	sta wsync
 	mva #32+1+12+16 dmactl ;narrow
-	mva #0 colpf0+4
+	mva #$00 colpf0+4
+	mva #$50 colpf0
+	mva #$64 colpf0+1
+	mva #$78 colpf0+2
 	mwa #gamedli16 dli_ptr
-	plr
+	pla
 	rti
 
-gamedli16	phr
-	mva #>logofnt chbase
-	plr
+gamedli16	pha
+	sta wsync
+	mva #>progfnt chbase
+	mva #$0f colpf0+1
+	pla
 	rti
 
 	.align $100
 
-dl	dta $60,$70,$70,$70,$42,a(txttop),2
-	dta $70,$70+$80
-	dta $f+$80
+dl	dta $60,$70,$70,$70+$80,$44,a(logoscr),4
+	dta $4,$4
+	dta $80
 	dta $70+$80
 	dta $44+$10+$80,a(vram)
 
 :6	dta $14+$80
 	dta $94
 :4	dta $14+$80
-	dta $70
-	dta $8f
+	dta $70+$80
+	dta $10
 
 	dta $c4,a(txtbottom)
 	dta 2,2
 	dta $41,a(dl)
 	
-txttop	ins 'gfx\bbb_logo.atrmap.dat' ;line export 0,0 - 0,0
-txtbottom dta d'LV:01 F:  J:  ATT:00000 EASY    '
+;txttop	ins 'gfx\bbb_logo.atrmap.dat' ;line export 0,0 - 0,0
+logoscr
+	ins "gfx\exp\ingame_logo_raw_v2.scr"
+txtbottom dta d'LEVEL: 01   ATTEMPTS: 1     EASY'
 txtprogress_top
 	:12 dta 76
-	dta 32,33,32,33,32,33,72,73
+	dta 7,8,7,8,7,8,47,48
 	:12 dta 76
 txtprogress_bottom
 	:12 dta 76
-	dta 34,35,34,35,34,35,74,75
+	dta 9,10,9,10,9,10,49,50
 	:12 dta 76
 :5	dta d'                                '
+
+;clear the 48x12 game playfield before rebuilding it
+.proc	clear_game_vram
+	lda #0
+	ldx #0
+x_row
+.rept 12,#
+	sta vram+48*:1,x
+.endr
+	inx
+	cpx #48
+	bne x_row
+	rts
+.endp
 
 ;init level
 .proc	init_level
@@ -875,6 +1014,11 @@ x_level_loaded
 	bne x_level_start
 	lda checkpoint_valid
 	beq x_level_start
+	lda level
+	cmp furthest_level
+	bne x_level_start
+	cmp checkpoint_level
+	bne x_level_start
 	lda checkpoint_height
 	a_lt #1 x_level_start
 	a_ge #6 x_level_start
@@ -937,10 +1081,13 @@ repeat	dta 13
 	sta checkpoint_height
 	mwa playerptr checkpoint_pointer
 	mva #1 checkpoint_valid
+	mva level checkpoint_level
 x0	rts
 .endp
 
 .proc	update_theme
+	mva #1 char_animations_paused
+
 	;background colors
 	ldx level
 	lda theme_table,x
@@ -981,9 +1128,12 @@ t:1
 	mwa #c:1 unzx7.zx7_input
 	mwa #draw_column.columndta unzx7.zx7_output
 	unzx7
-	rts
+	jmp update_theme_done
 .endr	
-	
+
+update_theme_done
+	mva #0 char_animations_paused
+	rts
 
 color_ptr_lo
 :14	dta l(cl:1)
@@ -991,7 +1141,7 @@ color_ptr_hi
 :14	dta h(cl:1)
 
 theme_table
-:7	dta 1,0,2,3
+:7	dta 0,1,2,3
 
 theme_fg_colors	;foreground 4 colors
 	dta $00,$ce,$88,$58
@@ -1044,6 +1194,11 @@ c3	ins "levels\lantern_columns.dat.zx7"
 	a_lt #28 x_level_ready
 	mva #0 level
 x_level_ready
+	lda level
+	cmp furthest_level
+	bcc x_furthest_ready
+	sta furthest_level
+x_furthest_ready
 	mva #0 checkpoint_valid
 	update_level_display
 	mva #2 death
@@ -1063,10 +1218,10 @@ x_level_units
 	tay
 	txa
 	add #"0"
-	sta txtbottom+3
+	sta txtbottom+7
 	tya
 	add #"0"
-	sta txtbottom+4
+	sta txtbottom+8
 	update_attempt_display
 	rts
 .endp
@@ -1118,8 +1273,7 @@ x_sub_ten_thousands
 	jmp x_ten_thousands
 x_ten_thousands_done
 	lda attempt_digit
-	add #"0"
-	sta txtbottom+18
+	sta attempt_digits
 
 	mva #0 attempt_digit
 x_thousands
@@ -1141,8 +1295,7 @@ x_sub_thousands
 	jmp x_thousands
 x_thousands_done
 	lda attempt_digit
-	add #"0"
-	sta txtbottom+19
+	sta attempt_digits+1
 
 	mva #0 attempt_digit
 x_hundreds
@@ -1162,8 +1315,7 @@ x_sub_hundreds
 	jmp x_hundreds
 x_hundreds_done
 	lda attempt_digit
-	add #"0"
-	sta txtbottom+20
+	sta attempt_digits+2
 
 	mva #0 attempt_digit
 x_tens
@@ -1183,28 +1335,53 @@ x_sub_tens
 	jmp x_tens
 x_tens_done
 	lda attempt_digit
-	add #"0"
-	sta txtbottom+21
+	sta attempt_digits+3
 
 	lda attempt_value
+	sta attempt_digits+4
+
+	lda txtbottom+27
+	ldx #0
+x_clear_attempts
+	sta txtbottom+22,x
+	inx
+	cpx #5
+	bne x_clear_attempts
+
+	ldx #0
+x_skip_attempt_zeros
+	cpx #4
+	beq x_print_attempts
+	lda attempt_digits,x
+	bne x_print_attempts
+	inx
+	jmp x_skip_attempt_zeros
+x_print_attempts
+	ldy #0
+x_print_attempt
+	lda attempt_digits,x
 	add #"0"
-	sta txtbottom+22
+	sta txtbottom+22,y
+	inx
+	iny
+	cpx #5
+	bne x_print_attempt
 	rts
 .endp
 
 .proc	update_difficulty_display
 	lda difficulty
 	bne x_hard
-	mva #"E" txtbottom+24
-	mva #"A" txtbottom+25
-	mva #"S" txtbottom+26
-	mva #"Y" txtbottom+27
+	mva #"E" txtbottom+28
+	mva #"A" txtbottom+29
+	mva #"S" txtbottom+30
+	mva #"Y" txtbottom+31
 	rts
 x_hard
-	mva #"H" txtbottom+24
-	mva #"A" txtbottom+25
-	mva #"R" txtbottom+26
-	mva #"D" txtbottom+27
+	mva #"H" txtbottom+28
+	mva #"A" txtbottom+29
+	mva #"R" txtbottom+30
+	mva #"D" txtbottom+31
 	rts
 .endp
 
@@ -1413,18 +1590,21 @@ progress_percent	dta 0
 progress_hundreds	dta 0
 progress_tens	dta 0
 progress_units	dta 0
-progress_top_left	dta 32,36,40,44,48,52,56,60,64,68,72
-progress_top_right	dta 33,37,41,45,49,53,57,61,65,69,73
-progress_bottom_left	dta 34,38,42,46,50,54,58,62,66,70,74
-progress_bottom_right	dta 35,39,43,47,51,55,59,63,67,71,75
+progress_top_left	dta 7,11,15,19,23,27,31,35,39,43,47
+progress_top_right	dta 8,12,16,20,24,28,32,36,40,44,48
+progress_bottom_left	dta 9,13,17,21,25,29,33,37,41,45,49
+progress_bottom_right	dta 10,14,18,22,26,30,34,38,42,46,50
 checkpoint_pointer	dta 0,0
+checkpoint_level	dta 0
 level_attempts
 :28	dta 0,0
 attempt_value	dta 0,0
 attempt_digit	dta 0
+attempt_digits	dta 0,0,0,0,0
 checkpoint_height	dta 0
 checkpoint_valid	dta 0
 difficulty	dta 0
+furthest_level	dta 0
 checkpoint_y	dta 170,154,138,122,106
 
 mul24_lo
@@ -1454,31 +1634,74 @@ levelptr	dta 0,0
 	rts
 .endp
 
-.proc	draw_overlay
-	; Preserve the ceiling and any spikes below a moving surface.
-	; Height five reuses height four's cap two tile rows higher.
+.proc	draw_ground
+	stx ground_x
+	ldx jump_origin_height
+	dex
+	lda ground_row,x
+	sta ground_start
+	lda w1
+	add ground_start
+	sta w1
+	bcc x_source_ready
+	inc w1+1
+x_source_ready
 	lda jump_origin_height
-.rept	5,#+1
-	cmp #:1
-	bne @+
-	ift :1 == 5
-	ldy #3
-	els
-	ldy #11-2*:1
-	eif
+	sub #1
+	asl @
+	tax
+	lda ground_vram,x
+	add ground_x
+	sta w2
+	lda ground_vram+1,x
+	adc #0
+	sta w2+1
+	lda #12
+	sub ground_start
+	tax
+	ldy #0
+x_row
 	lda (w1),y
-	sta vram+48*(11-2*:1),x
-	tya
-	add #12
-	tay
+	sta (w2),y
+	inc w1
+	bne x_left_next
+	inc w1+1
+x_left_next
+	inc w2
+	bne x_right_position
+	inc w2+1
+x_right_position
+	lda w1
+	add #11
+	sta w1
+	bcc x_right_source
+	inc w1+1
+x_right_source
 	lda (w1),y
-	sta vram+48*(11-2*:1)+1,x
+	sta (w2),y
+	lda w1
+	sub #11
+	sta w1
+	bcs x_next_source
+	dec w1+1
+x_next_source
+	lda w2
+	add #47
+	sta w2
+	bcc x_next_destination
+	inc w2+1
+x_next_destination
+	dex
+	bne x_row
 	rts
-@
-.endr
-	rts
+ground_x	dta 0
+ground_start	dta 0
+ground_row	dta 9,7,5,3,3
+ground_vram
+	dta a(vram+48*9),a(vram+48*7),a(vram+48*5)
+	dta a(vram+48*3),a(vram+48*3)
 .endp
-	
+
 	.align $100
 	; column data - bbb2.atrmap column export 0,0 -> 3,0
 ;columndta	ins 'bbb2.atrmap.dat' ;data of columns
@@ -1867,9 +2090,10 @@ nmi_vbi	jmp (vbi_ptr)
 ;assets
 	.align $400
 gamefnt	ins "bbb.fnt"
-logofnt	ins "gfx\bbb_logo.fnt",0,25*8
+logofnt	;ins "gfx\bbb_logo.fnt",0,25*8
+	ins "gfx\exp\ingame_logo_raw_v2.fnt"
 	; 2x2 glyphs for the large level-progress percentage.
-	.ds 7*8
+progfnt	.ds 7*8
 	; 0
 	dta $00,$07,$07,$18,$18,$18,$18,$19
 	dta $00,$e0,$e0,$18,$18,$78,$78,$98
@@ -1926,7 +2150,7 @@ logofnt	ins "gfx\bbb_logo.fnt",0,25*8
 	dta $01,$06,$06,$18,$18,$00,$00,$00
 	dta $80,$00,$00,$78,$78,$78,$78,$00
 	:8 dta 0
-	.ds 1024-32*8-44*8-8
+;	.ds 1024-32*8-44*8-8
 floatfnt	ins "floating_platform.fnt",0,36*8
 
 .local leveldata
