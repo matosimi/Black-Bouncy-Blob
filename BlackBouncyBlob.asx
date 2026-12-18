@@ -38,6 +38,9 @@ code	equ $2000
 msx	equ $9000
 player	equ $a100
 
+gamefnt	equ $c000 
+columndta	equ $c400	;6pages to $c9ff
+
 unzx7.token	equ $6e
 unzx7.lenL	equ $6f
 ;variables
@@ -65,7 +68,7 @@ debug_hidetitle = 1
 debug_slowmo = 1 ;0 ;set to 1 for normal speed; timing windows scale with it
 
 .ifndef debug_start_level
-debug_start_level = 10 ;level to start from when debugging (1-28)
+debug_start_level = 26 ;level to start from when debugging (1-28)
 .endif
 
 	org code
@@ -117,6 +120,8 @@ C_JDOWN	equ 3
 C_JLONGD	equ 4	;long and down at the same time
 C_INPUT_BUFFER	equ 9*C_PAUSE ;VBI ticks: eight bounce phases plus one phase of margin
 C_LATE_GRACE	equ 4*debug_slowmo ;VBI ticks from contact, eligible only in phase 0
+; The spikes in columns $26/$27 are one tile row below the height-1 surface.
+C_MOVING_SPIKE_Y	equ 170+16
 
 C_FINISH_BOUNCES	equ 5
 
@@ -139,18 +144,20 @@ start
 	sta pmg.draw_blob.jumptype
 	sta pmg.draw_blob.jumpnext
 	mva #122+48 ynormal
-	init_floater 	;initialize floating platform
 	
 gstart	mva #0 control.fire_buffer
 	sta control.jump_grace
 	init_level
 	
 	jmp wait
-play	mva #1 music_pending
+play	mva #1 char_animations_paused
+	init_floater
+	mva #1 music_pending
 	increment_level_attempt
 	mva #0 control.fire_buffer
 	sta control.jump_grace
 	pause 2
+	mva #0 char_animations_paused
 	
 x1	lda pmg.draw_blob.jumptype
 	beq x3
@@ -211,7 +218,7 @@ x_long_game_over
 	jmp rip
 
 
-rip	mva #32 repeat
+rip	mva #42 repeat
 	mva #0 scroll_left_soft.hsc
 	sta hscrol
 	sta pmg.draw_blob.jumpphase
@@ -222,8 +229,8 @@ rip	mva #32 repeat
 			
 	lda #0
 .rept	12,#+1
-	sta vram+48*:1+36
-	sta vram+48*:1+37
+	sta vram+48*:1+40+4
+	sta vram+48*:1+40+5
 .endr
 
 x90	dec repeat
@@ -236,8 +243,7 @@ x90	dec repeat
 	draw_column.lookup
 	ldx #44
 	draw_tiles
-	pause 2
-	mva random colpm0+1
+	pause 0
 	jmp x90
 
 repeat	dta 0	
@@ -248,7 +254,8 @@ repeat	dta 0
 	sta level_browse_latch
 	ldx 20
 	dex
-x_wait	clicker
+x_wait	mva #1 char_animations_paused
+	clicker
 	lda consol
 	and #2
 	bne x_select_released
@@ -406,6 +413,8 @@ x0	rts
 .proc	control
 
 	clicker
+	lda check_colision.moving_fall
+	bne x_ignore_fire
 	lda finish_mode
 	bne x_ignore_fire
 	lda under+1
@@ -526,6 +535,17 @@ contact_release	dta 0,$37,$38,$39,$3a,$3a
 	sta lastphase
 	update_whats_under
 	check_ceiling
+	lda moving_fall
+	bne x_moving_spikes
+	lda under
+	a_lt #$26 x_fall_check_done
+	a_ge #$28 x_fall_check_done
+x_moving_spikes
+	lda ypos
+	a_lt #C_MOVING_SPIKE_Y x_fall_check_done
+	mva #C_MOVING_SPIKE_Y ypos
+	jmp x_dead
+x_fall_check_done
 	lda pmg.draw_blob.jumpphase
 	jeq x_push
 	cmp #2
@@ -555,11 +575,12 @@ x_push
 	jeq x_dead
 	a_in #5 #8 x_dead
 	lda height
-	jeq x_dead
+	beq x_no_support
 	tax
+	mva #0 moving_fall
 	lda checkpoint_y-1,x
 	cmp ynormal
-	bne x_dead
+	jne x_dead
 	mva #0 jump_active
 	lda music_pending
 	beq x_music_ready
@@ -580,6 +601,23 @@ x_music_ready
 	rts
 x_checkpoint
 	jmp save_checkpoint
+x_no_support
+	lda under
+	cmp #$26
+	beq x_missing_platform
+	cmp #$27
+	bne x_dead
+x_missing_platform
+	lda moving_fall
+	bne x_dead
+	mva #1 moving_fall
+	mva #0 jump_active
+	sta jump_origin_height
+	mva #4 pmg.draw_blob.drop
+	sta pmg.draw_blob.next_drop
+	mva #C_JDOWN pmg.draw_blob.jumptype
+	sta pmg.draw_blob.jumpnext
+	rts
 x_finish
 	mva #0 control.fire_buffer
 	lda finish_mode
@@ -613,6 +651,12 @@ x_release
 	jmp contact_graphics
 
 x_decide
+	lda moving_fall
+	beq x_decide_normal
+	mva #4 pmg.draw_blob.next_drop
+	mva #C_JDOWN pmg.draw_blob.jumpnext
+	rts
+x_decide_normal
 	lda finish_mode
 	bne x_finish_jump
 	; Do not let a buffered press queue a jump over the ending platform.
@@ -701,11 +745,13 @@ below_tip	dta 90,106,122,138,106,122,90,106,90
 .proc	init
 	mva #9 lastphase
 	mva #0 jump_active
+	sta moving_fall
 	sta jump_origin_height
 	rts
 .endp
 
 lastphase	dta 9
+moving_fall	dta 0
 .endp
 
 .proc	choose_jump
@@ -755,7 +801,7 @@ x_input_grace
 	dec control.jump_grace
 x_input_done
 
-;logo initial colors
+	;logo initial colors
 c0	lda #$00
 	sta colpf0+4
 c1	lda #$78
@@ -765,11 +811,7 @@ c2	lda #$50
 c3	lda #$9A
 	sta colpf0+2
 
-	
-	;lda 20
-	;and #$03
-	;add #$36 
-	mva cf3:#$36 colpf0+3 ;bad color red
+	mva cf3:#$36 colpf0+3
 	lda #$02
 	sta colbk
 	lda death
@@ -782,6 +824,7 @@ x_splatter_colors
 	mva #0 colpm0
 	sta colpm0+1
 x_colors_done
+	update_theme_vbi
 	mva #01 prior
 	mva #>logofnt chbase
 	mva #$0f colpf0+4
@@ -806,6 +849,48 @@ x_char_animations_done
 	mva dbgcount txtbottom+3*/
 x0	plr
 	rti
+
+.proc	update_theme_vbi
+	ldx level
+	lda update_theme.theme_table,x
+	beq x_theme0
+	cmp #1
+	beq x_theme1
+	cmp #2
+	beq x_theme2
+	jmp theme3_vbi
+
+x_theme0
+	jmp theme0_vbi
+x_theme1
+	jmp theme1_vbi
+x_theme2
+	jmp theme2_vbi
+.endp
+
+.proc	theme0_vbi
+	; Theme 0 varies its red playfield color on the $14 timer.
+	lda 20
+	and #$03
+	add #$36
+	sta colpf0+3
+	rts
+.endp
+
+.proc	theme1_vbi
+	; Placeholder for theme 1 colors, spike sprites, and moving tiles.
+	rts
+.endp
+
+.proc	theme2_vbi
+	; Placeholder for theme 2 colors, spike sprites, and moving tiles.
+	rts
+.endp
+
+.proc	theme3_vbi
+	; Placeholder for theme 3 colors, spike sprites, and moving tiles.
+	rts
+.endp
 
 ;logoarea
 .local	logodli
@@ -1108,7 +1193,7 @@ loop	mva color_ptr_lo,y pointer
 	lda theme_table,x
 :2	asl @
 	tax
-:4	mva theme_fg_colors+:1,x cf:1
+:4 mva theme_fg_colors+:1,x cf:1
 	
 	;columns&fonts
 	ldx level
@@ -1126,13 +1211,12 @@ t:1
 	mwa #gamefnt unzx7.zx7_output
 	unzx7
 	mwa #c:1 unzx7.zx7_input
-	mwa #draw_column.columndta unzx7.zx7_output
+	mwa #columndta unzx7.zx7_output
 	unzx7
 	jmp update_theme_done
 .endr	
 
 update_theme_done
-	mva #0 char_animations_paused
 	rts
 
 color_ptr_lo
@@ -1399,11 +1483,9 @@ x1	scroll_left
 	
 	dec phase
 	bmi x4
-	cmp #6
-	beq x_approach
+	lda phase
 	cmp #2
-	bne x_done
-x_approach
+	bcc x_done
 	animate_approach
 x_done
 	rts
@@ -1702,11 +1784,11 @@ ground_vram
 	dta a(vram+48*3),a(vram+48*3)
 .endp
 
-	.align $100
+;	.align $100
 	; column data - bbb2.atrmap column export 0,0 -> 3,0
 ;columndta	ins 'bbb2.atrmap.dat' ;data of columns
-
-columndta	ins "levels\bbb_columns.dat"
+;moved under osrom
+;columndta	ins "levels\bbb_columns.dat"
 
 .endp
 
@@ -1912,14 +1994,14 @@ sys_ntsc	mva #1 ntsc
 ; Draw the changing columns as their landing point approaches.
 .proc	animate_approach
 	lda move_level.phase
-	cmp #6
-	beq x_half_step
 	cmp #2
-	jne x0
-	mva #1 approach_distance
-	jmp x_read
-x_half_step
+	beq x_one_column
+	cmp #3
+	jcc x0
 	mva #2 approach_distance
+	jmp x_read
+x_one_column
+	mva #1 approach_distance
 x_read
 	mwa draw_column.levelptr w1
 	sub16 #player_lag w1
@@ -1937,17 +2019,67 @@ x_begin_ok
 	sta approach_id
 	tax
 	lda surface_height,x
-	beq x0
+	jeq x0
 	asl @
 	add #$28
 	sta approach_glyph
-	lda move_level.phase
-	cmp #6
-	bne x_draw
+
+	lda approach_id
+	cmp #$15
+	bcc x_growing_one
+	cmp #$18
+	bcc x_growing_two
+	cmp #$1b
+	bcc x_shrinking_one
 	lda approach_glyph
-	cmp #$2a
-	beq x_draw
-	dec approach_glyph
+	add #4
+	sta approach_start
+	jmp x_start_ready
+x_growing_one
+	lda approach_glyph
+	sub #2
+	sta approach_start
+	jmp x_start_ready
+x_growing_two
+	lda approach_glyph
+	sub #4
+	sta approach_start
+	jmp x_start_ready
+x_shrinking_one
+	lda approach_glyph
+	add #2
+	sta approach_start
+x_start_ready
+	lda #6
+	sub move_level.phase
+	sta approach_elapsed
+	lda approach_id
+	cmp #$15
+	bcc x_one_height
+	cmp #$18
+	bcc x_two_heights
+	cmp #$1b
+	bcc x_one_height
+x_two_heights
+	lda approach_elapsed
+	sta approach_step
+	jmp x_apply_step
+x_one_height
+	lda approach_elapsed
+	lsr @
+	sta approach_step
+x_apply_step
+	lda approach_id
+	cmp #$18
+	bcc x_growing
+	lda approach_start
+	sub approach_step
+	sta approach_glyph
+	jmp x_draw
+x_growing
+	lda approach_start
+	add approach_step
+	sta approach_glyph
 x_draw
 	ldx approach_glyph
 	draw_column.lookup
@@ -1966,6 +2098,9 @@ approach_screen	dta 0
 approach_distance dta 0
 approach_id	dta 0
 approach_glyph	dta 0
+approach_start	dta 0
+approach_elapsed dta 0
+approach_step	dta 0
 .endp
 
 ; Return the active support height only while this side is occupied.
@@ -2031,10 +2166,10 @@ x1	mvx #0 anim
 anim	dta -1
 
 sequence
-:48	dta 0
-:8	dta 0,1
-:48	dta 0
-:8	dta 0,-1
+:32	dta 0
+:8	dta 0,0,0,1
+:32	dta 0
+:8	dta 0,0,0,-1
 
 /*
 :32	dta 0
@@ -2089,7 +2224,8 @@ nmi_vbi	jmp (vbi_ptr)
 	
 ;assets
 	.align $400
-gamefnt	ins "bbb.fnt"
+;moved under os rom
+;gamefnt	ins "bbb.fnt"
 logofnt	;ins "gfx\bbb_logo.fnt",0,25*8
 	ins "gfx\exp\ingame_logo_raw_v2.fnt"
 	; 2x2 glyphs for the large level-progress percentage.
